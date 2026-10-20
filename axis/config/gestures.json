@@ -1,7 +1,7 @@
 {
   "version": 1,
   "schema": "axis.gestures.v1",
-  "notes": "Built-in gesture definitions. Each entry: id, name, type, and a signature of landmark pair distances relative to palm size (wrist → middle MCP). User-registered gestures are appended to ~/.axis/gestures.json.",
+  "notes": "Reference gesture signatures; runtime built-ins use rules in recognizer.py, including thumb+index click pinches. Each entry: id, name, type, and a signature of landmark pair distances relative to palm size (wrist → middle MCP). User-registered gestures are appended to ~/.axis/gestures.json.",
   "gestures": [
     {
       "id": "pinch",

@@ -1,9 +1,10 @@
 """User gesture registry store — persisted to the user config dir.
 
 Newly registered gestures are appended to ~/.axis/gestures.json so they
-survive across sessions. The file format is the same as the built-in
-gestures.json (axis.gestures.v1), so user gestures are indistinguishable
-from built-ins downstream.
+survive across sessions. The file format matches the reference
+gestures.json (axis.gestures.v1). These static signatures are loaded, but
+custom static label/action recognition is not connected yet. Motion
+templates, saved separately, do refine the live scroll recognizer.
 """
 
 from __future__ import annotations

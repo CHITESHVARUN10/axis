@@ -180,11 +180,17 @@ FINGER_RING = 8
 FINGER_PINKY = 16
 
 # Move pose = full open palm (all four fingers + thumb out). Scroll pose =
-# index + middle extended with pinky folded and thumb tucked (a "two-finger"
-# hand). Splitting by shape means translating an open palm moves the cursor
+# index + middle extended with pinky relaxed/curling (a "two-finger" hand).
+# Thumb and ring are ignored. Translating an open palm moves the cursor
 # and NEVER scrolls — scroll needs the distinct two-finger pose.
 MOVE_FINGERS = FINGER_THUMB | FINGER_INDEX | FINGER_MIDDLE | FINGER_RING | FINGER_PINKY
 SCROLL_FINGERS = FINGER_INDEX | FINGER_MIDDLE
+SCROLL_GESTURE_DIRECTIONS = {
+    "Scroll Down": "down",
+    "Scroll Up": "up",
+    "Scroll Left": "left",
+    "Scroll Right": "right",
+}
 
 
 def finger_pattern(landmarks: np.ndarray) -> int:
@@ -236,7 +242,7 @@ def is_move_shape(landmarks: np.ndarray) -> bool:
     return (pattern & MOVE_FINGERS) == MOVE_FINGERS
 
 
-def is_scroll_shape(landmarks: np.ndarray) -> bool:
+def is_scroll_shape(landmarks: np.ndarray, pinky_margin: float = 0.25) -> bool:
     """True for the SCROLL pose: index + middle out, pinky folded.
 
     The two-finger hand (like a trackpad two-finger scroll): index and
@@ -249,9 +255,17 @@ def is_scroll_shape(landmarks: np.ndarray) -> bool:
     pattern = finger_pattern(landmarks)
     if (pattern & SCROLL_FINGERS) != SCROLL_FINGERS:
         return False
-    if pattern & FINGER_PINKY:
+    # A curled pinky tip can sit slightly farther from the palm than its
+    # MCP, especially with a tilted hand. The old binary bit rejected that
+    # perfectly usable pose. Allow a palm-normalized margin while keeping
+    # a fully extended pinky (open-palm movement) out of the scroll pose.
+    size = palm_size(landmarks)
+    if size <= 1e-6:
         return False
-    return True
+    palm = np.mean(landmarks[[0, 5, 9, 13, 17], :2], axis=0)
+    tip_d = np.linalg.norm(landmarks[20, :2] - palm)
+    mcp_d = np.linalg.norm(landmarks[17, :2] - palm)
+    return bool(tip_d <= mcp_d + pinky_margin * size)
 
 
 @dataclass
@@ -274,6 +288,7 @@ class MotionTemplate:
     finger_allow_extra: bool = True  # extra extended fingers still match
     embedding: np.ndarray = None     # fixed-length path embedding (2*(N-1),)
     embedding_tolerance: float = 0.5  # max embedding distance to accept a match
+    mirror_x: bool = False  # training label used a horizontally mirrored preview
 
     def to_dict(self) -> dict:
         emb = None
@@ -290,6 +305,7 @@ class MotionTemplate:
             "finger_allow_extra": self.finger_allow_extra,
             "embedding": emb,
             "embedding_tolerance": self.embedding_tolerance,
+            "mirror_x": self.mirror_x,
         }
 
     @classmethod
@@ -309,6 +325,7 @@ class MotionTemplate:
             finger_allow_extra=bool(d.get("finger_allow_extra", True)),
             embedding=emb,
             embedding_tolerance=float(d.get("embedding_tolerance", 0.5)),
+            mirror_x=bool(d.get("mirror_x", False)),
         )
 
     def matches(self, direction: str, finger_mask: int, speed: float, embedding: np.ndarray = None) -> bool:

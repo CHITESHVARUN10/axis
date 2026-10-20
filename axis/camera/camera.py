@@ -1,7 +1,7 @@
 """Camera access — open the built-in webcam via OpenCV and yield frames.
 
-Phase 1 is a dev harness: the camera opens on launch when run with --debug,
-and every captured frame is pushed to registered subscribers.
+The application opens the camera on launch, including in headless mode,
+and reads frames directly. Optional subscribe()/pump() supports callbacks.
 """
 
 from __future__ import annotations

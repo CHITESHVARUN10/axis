@@ -76,8 +76,8 @@ class HandLandmarker:
 
         `num_hands` defaults to 1 — the gesture engine classifies the
         single primary hand, and one hand halves MediaPipe inference time
-        plus the per-frame allocations. Pass 2 only when two-hand
-        templates matter (`--hands 2`).
+        plus the per-frame allocations. Pass 2 to display both hands;
+        recognition and training still use the primary hand.
         """
         model_path = model_path or str(ensure_hand_landmarker())
         # Lower confidence thresholds: hands are re-detected more readily

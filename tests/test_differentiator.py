@@ -75,7 +75,7 @@ def _classify_sequence(diff: MotionDifferentiator, motions, hands):
 
 def test_zoom_in_stationary_spread():
     """Stationary palm + rising spread ratio → zoom in."""
-    diff = MotionDifferentiator()
+    diff = MotionDifferentiator(DifferentiatorConfig(zoom_enabled=True))
     motions = MotionRegistry()
     hands = []
     lm = _spread_lm(ratio=0.8)
@@ -91,7 +91,7 @@ def test_zoom_in_stationary_spread():
 
 def test_zoom_out_stationary_pinch():
     """Stationary palm + falling spread ratio → zoom out."""
-    diff = MotionDifferentiator()
+    diff = MotionDifferentiator(DifferentiatorConfig(zoom_enabled=True))
     motions = MotionRegistry()
     hands = []
     for i in range(12):

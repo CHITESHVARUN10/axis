@@ -1,7 +1,7 @@
 {
   "version": 1,
   "schema": "axis.actions.v1",
-  "notes": "Action Registry (PRD §8.3). Gesture → Action → Action Handler. Mappings live here, never in code.",
+  "notes": "Proposed Action Registry (PRD §8.3). Reference only: runtime actions currently route through ControlState and main.py; editing these bindings does not change behavior.",
   "bindings": {
     "open_palm": "cursor-move",
     "pinch": "click-left",

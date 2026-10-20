@@ -1,8 +1,5 @@
-"""Landmark extraction stage — 21 MediaPipe-style hand landmarks per hand.
+"""Landmark stage interface sketch; live implementation is axis/landmarks/.
 
-Interface (implemented in Phase 1):
-    extract(detection, frame) -> HandLandmarks | None
-    HandLandmarks: 21 (x, y, z) points + handedness
-
-Replaceable: change the landmark model without touching gesture logic.
+HandLandmarker.process(frame) returns normalized 21-point hands and
+handedness. Detection and extraction share one MediaPipe Tasks wrapper.
 """

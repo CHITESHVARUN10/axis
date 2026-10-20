@@ -1,10 +1,5 @@
-"""Capture stage — camera access, frame capture, permission handling.
+"""Capture interface sketch; live implementation is axis/camera/.
 
-Interface (implemented in Phase 1):
-    start() -> None
-    read() -> numpy.ndarray | None      # BGR frame, or None if unavailable
-    stop() -> None
-    on_frames(callback) -> None         # push callback, if streaming preferred
-
-Replaceable: swap webcam backend without touching other stages.
+Proposed stage interface: start(), read() -> BGR frame | None, stop(),
+on_frames(callback). main.py currently uses Camera directly.
 """

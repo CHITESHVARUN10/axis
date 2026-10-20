@@ -1,8 +1,6 @@
-"""Action engine — resolve recognized gestures to actions via the Action Registry.
+"""Future Action Registry interface sketch; no runtime implementation here.
 
-Interface (implemented in Phase 2+):
-    resolve(gesture_id) -> Action | None
-    Action: handler id + parameters
-
-Mappings live in config (axis/config/actions), never in code.
+Proposed interface: resolve(gesture_id) -> Action | None.
+Current actions route through axis/cursor/control.py and main.py; editing
+axis/config/actions.json does not rebind those handlers.
 """

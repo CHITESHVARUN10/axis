@@ -30,6 +30,7 @@
     "precision_gain": 0.25,
     "right_click_hold_ms": 600.0,
     "scroll_gain_px": 1200.0,
-    "scroll_max_px": 60.0
+    "scroll_max_px": 60.0,
+    "scroll_deadzone_px": 1.0
   }
 }

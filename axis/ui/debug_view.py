@@ -52,7 +52,7 @@ TUTORIAL_STEPS: list[tuple[str, str]] = [
         "Open palm (all fingers out). Drift slowly: cursor follows. Ring = green.",
     ),
     (
-        "2/6 CLICK — PINCH index + middle to thumb",
+        "2/6 CLICK — PINCH index to thumb, then release",
         "Quick pinch = left-click. Pinch twice = double-click. Hand stays still.",
     ),
     (
@@ -61,7 +61,7 @@ TUTORIAL_STEPS: list[tuple[str, str]] = [
     ),
     (
         "4/6 DRAG — PINCH, HOLD 0.3s, then move",
-        "Pinch and hold until the ring turns blue, then drag. Release to drop.",
+        "Hold a pinch and move after 0.3s. Blue ring = dragging. Release to drop.",
     ),
     (
         "5/6 CLUTCH — make a FIST to freeze",
@@ -133,11 +133,12 @@ def draw_label_at(frame: np.ndarray, text: str, color: tuple[int, int, int], y_t
 
 
 def draw_scroll_arrow(frame: np.ndarray, direction: str) -> None:
-    """Draw an arrow indicating scroll direction (up/down)."""
+    """Draw the locked direction in the preview's coordinates."""
     h, w = frame.shape[:2]
     cx, cy = w // 2, h // 2
-    tip = (cx, cy - 40) if direction == "up" else (cx, cy + 40)
-    base = (cx, cy + 20) if direction == "up" else (cx, cy - 20)
+    dx, dy = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}[direction]
+    tip = (cx + 40 * dx, cy + 40 * dy)
+    base = (cx - 20 * dx, cy - 20 * dy)
     cv2.arrowedLine(frame, base, tip, GREEN, 3, cv2.LINE_AA)
 
 
@@ -266,8 +267,6 @@ class DebugView:
             "Scroll Up",
             "Scroll Left",
             "Scroll Right",
-            "Zoom In",
-            "Zoom Out",
             "Custom",
         ]
     )
@@ -517,7 +516,10 @@ class DebugView:
         # Shift the status label below the navbar.
         draw_label_at(frame, rec.label, color, y_top=NAVBAR_H + 6)
         if rec.kind == "scroll" and rec.scroll_direction:
-            draw_scroll_arrow(frame, rec.scroll_direction)
+            direction = rec.scroll_direction
+            if self.mirror_preview:
+                direction = {"left": "right", "right": "left"}.get(direction, direction)
+            draw_scroll_arrow(frame, direction)
         elif rec.kind == "zoom" and rec.zoom_direction:
             h, w = frame.shape[:2]
             cx, cy = w // 2, h // 2
@@ -595,7 +597,7 @@ class DebugView:
                 # Gesture selector → open/close dropdown.
                 self.dropdown_open = not self.dropdown_open
                 if self.dropdown_open:
-                    self._toast("Pick one — or press 1-7")
+                    self._toast("Pick one — or press 1-5")
                 return "open_dropdown"
             if i == 1:
                 self.training = not self.training

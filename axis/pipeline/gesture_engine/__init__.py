@@ -1,7 +1,5 @@
-"""Gesture engine — recognize gestures against the gesture definitions.
+"""Gesture stage interface sketch; live implementation is axis/gestures/.
 
-Interface (implemented in Phase 1):
-    recognize(landmarks) -> RecognizedGesture | None
-
-Consumes: gesture definitions from config (see axis/config/gestures).
+main.py constructs GestureRecognizer directly. Built-in runtime pose rules
+are defined in recognizer.py; gestures.json holds reference signatures.
 """

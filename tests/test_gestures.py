@@ -330,8 +330,8 @@ def test_horizontal_scroll():
     assert out.scroll_direction == "right"
 
 
-def test_zoom_pinch_out():
-    """Pinching fingers together (thumb-index distance shrinking) = zoom out."""
+def test_click_approach_does_not_become_zoom():
+    """An ordinary click approach never enters the experimental zoom mode."""
     rec = _recognizer()
     # Start spread (ratio ~0.61), then close fingers toward pinch (ratio ~0.12).
     lm = _synthetic(spread=True)
@@ -344,11 +344,12 @@ def test_zoom_pinch_out():
         out = rec.recognize([_hand(lm)])
         if out.kind == "zoom" and out.zoom_direction == "out":
             saw_zoom = True
-    assert saw_zoom
+    assert not saw_zoom
+    assert out.kind == "pinch"
 
 
-def test_zoom_spread_in():
-    """Spreading fingers apart (thumb-index distance growing) = zoom in."""
+def test_click_release_does_not_become_zoom():
+    """Opening a click pinch never enters zoom mode by default."""
     rec = _recognizer()
     # Start pinched (ratio ~0.12), then open fingers toward spread.
     lm = _synthetic(pinch=True)
@@ -361,7 +362,7 @@ def test_zoom_spread_in():
         out = rec.recognize([_hand(lm)])
         if out.kind == "zoom" and out.zoom_direction == "in":
             saw_zoom = True
-    assert saw_zoom
+    assert not saw_zoom
 
 
 def test_recorder_variations():

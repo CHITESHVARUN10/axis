@@ -1,13 +1,10 @@
-"""Motion recorder — captures a gesture's path for learning.
+"""Manual motion training: capture a window and split it into strokes.
 
-When the recognizer can't classify a motion, the app records a short
-window of hand positions (the "start → middle → end" the user asked for),
-computes the dominant direction, finger pattern, and speed, then offers
-to save it as a named motion template (Scroll Down, Scroll Up, or custom).
-
-Recording is manual-mode: it runs for a fixed duration (default 8s) so
-the user can perform the gesture a few times. Every frame updates the
-recording state; the debug view renders a progress bar + live trail.
+The recorder defaults to eight seconds for standalone use; the application
+uses 20-second windows started from TRAIN. Each stroke becomes a compact
+path embedding with direction, finger pattern, and speed. Named scroll
+training filters opposite-direction return strokes. Raw samples remain in
+memory only; persistence stores templates rather than camera frames.
 """
 
 from __future__ import annotations
@@ -25,6 +22,7 @@ from axis.gestures.definitions import (
     FINGER_RING,
     FINGER_THUMB,
     MotionTemplate,
+    SCROLL_GESTURE_DIRECTIONS,
     finger_pattern,
     palm_size,
 )
@@ -58,6 +56,7 @@ class MotionRecording:
     speed: float = 0.0        # mean speed in palm-sizes/frame
     valid: bool = False       # True if enough motion captured
     embedding: np.ndarray = None  # fixed-length path embedding
+    mirror_x: bool = False
 
     def to_template(self, name: str, gesture_id: str) -> MotionTemplate:
         return MotionTemplate(
@@ -67,6 +66,7 @@ class MotionRecording:
             finger_mask=self.finger_mask,
             speed=self.speed,
             embedding=self.embedding,
+            mirror_x=self.mirror_x,
         )
 
 
@@ -192,13 +192,15 @@ class MotionRecorder:
         self._mask_counts = {}
         return rec
 
-    def finish_variations(self) -> List[MotionRecording]:
+    def finish_variations(self, gesture_name: str = "", mirror_x: bool = False) -> List[MotionRecording]:
         """Split the captured window into stroke variations.
 
         A 20s recording of "do scroll-down at different angles" produces
         several strokes. Each stroke (a contiguous run of motion with a
         consistent direction) becomes its own MotionRecording — so every
         angle/finger-style variation is stored as a separate template.
+        For a named scroll gesture, opposite-direction return strokes are
+        discarded rather than saved under a misleading label.
         """
         self._started_at = None
         if len(self._samples) < 4:
@@ -257,6 +259,11 @@ class MotionRecorder:
             direction = "down" if dy > 0 else "up"
             if abs(dx) > abs(dy):
                 direction = "right" if dx > 0 else "left"
+            target_direction = SCROLL_GESTURE_DIRECTIONS.get(gesture_name)
+            if mirror_x:
+                target_direction = {"left": "right", "right": "left"}.get(target_direction, target_direction)
+            if target_direction and direction != target_direction:
+                continue  # return strokes must not be labeled as the target
             mask_counts: dict[int, int] = {}
             for s in stroke:
                 mask_counts[s.mask] = mask_counts.get(s.mask, 0) + 1
@@ -275,6 +282,7 @@ class MotionRecorder:
                     speed=speed,
                     valid=bool(direction) and speed > 0 and emb.size > 0,
                     embedding=emb,
+                    mirror_x=mirror_x,
                 )
             )
 

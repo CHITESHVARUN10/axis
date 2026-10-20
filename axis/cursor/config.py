@@ -27,6 +27,7 @@ class ControlConfig:
     right_click_hold_ms: float = 600.0
     scroll_gain_px: float = 1200.0  # scroll px per 1.0 normalized palm travel
     scroll_max_px: float = 60.0    # per-frame cap, keeps spikes from jumping
+    scroll_deadzone_px: float = 1.0  # accumulate small travel before emitting
 
     @classmethod
     def from_dict(cls, d: dict) -> "ControlConfig":
@@ -43,6 +44,7 @@ class ControlConfig:
             right_click_hold_ms=float(d.get("right_click_hold_ms", 600.0)),
             scroll_gain_px=float(d.get("scroll_gain_px", 1200.0)),
             scroll_max_px=float(d.get("scroll_max_px", 60.0)),
+            scroll_deadzone_px=float(d.get("scroll_deadzone_px", 1.0)),
         )
 
 

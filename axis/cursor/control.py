@@ -10,7 +10,8 @@ caller (main.py) owns the pointer/OS calls:
     Clutched  → caller freezes (pointer.reset, no OS calls)
 
 States: idle → tracking ⇄ clutched ⇄ dragging, tracking → scrolling.
-Movement is gated — pinch/scroll/zoom/fist never move the cursor.
+Scroll and clutch hold the pointer still. Pinches track with precision
+slowdown so movement can initiate a drag; clicks use the pre-release aim.
 
 Click semantics (all pinch-driven):
     Left click   — pinch, released before right_click_hold_ms
@@ -66,6 +67,8 @@ class ControlState:
         # Scroll: palm delta tracked here so pointer resets can't zero it.
         self._last_palm: Optional[Tuple[float, float]] = None
         self._scroll_grace_until: float = 0.0
+        self._scroll_direction = ""
+        self._scroll_peak: Optional[float] = None
 
     @property
     def button_held(self) -> bool:
@@ -230,16 +233,26 @@ class ControlState:
         if not scroll_direction:
             # Stroke settling frames: hold scrolling, emit nothing — no
             # cursor move, no wheel tick, no direction flip risk.
+            self._scroll_direction = ""
+            self._scroll_peak = None
             return ControlDecision("scrolling", "none")
         dx = dy = 0.0
         if palm_center is not None and prev_palm is not None:
-            if scroll_direction in ("left", "right"):
-                # Hand moves left → dx negative (scroll left), right → positive.
-                signed = (palm_center[0] - prev_palm[0]) * cfg.scroll_gain_px
-            else:
-                # Camera Y grows downward: hand DOWN = page DOWN → dy
-                # negative (positive dy in CGEvent terms scrolls up).
-                signed = -(palm_center[1] - prev_palm[1]) * cfg.scroll_gain_px
+            axis = 0 if scroll_direction in ("left", "right") else 1
+            sign = 1.0 if scroll_direction in ("right", "down") else -1.0
+            progress = palm_center[axis] * sign
+            if self._scroll_direction != scroll_direction or self._scroll_peak is None:
+                self._scroll_peak = prev_palm[axis] * sign
+            # Emit only NEW travel along the locked direction. A backward
+            # wobble and return to the same spot must emit neither a reverse
+            # tick nor a second forward tick (which would ratchet the page).
+            amount = max(0.0, progress - self._scroll_peak) * cfg.scroll_gain_px
+            self._scroll_direction = scroll_direction
+            if amount < cfg.scroll_deadzone_px:
+                return ControlDecision("scrolling", "none")
+            self._scroll_peak = max(self._scroll_peak, progress)
+            wheel_sign = sign if axis == 0 else -sign
+            signed = amount * wheel_sign
             cap = cfg.scroll_max_px
             if cap > 0 and abs(signed) > cap:
                 signed = cap if signed > 0 else -cap
@@ -247,6 +260,9 @@ class ControlState:
                 dy = signed
             else:
                 dx = signed
+        else:
+            self._scroll_direction = ""
+            self._scroll_peak = None
         if abs(dx) + abs(dy) < 0.05:
             return ControlDecision("scrolling", "none")
         return ControlDecision("scrolling", "scroll", dx, dy)

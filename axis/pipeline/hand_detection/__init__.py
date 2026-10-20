@@ -1,9 +1,5 @@
-"""Hand detection stage — locate hand(s)/palm in a frame.
+"""Hand detection interface sketch, without a runtime implementation here.
 
-Interface (implemented in Phase 1):
-    detect(frame: numpy.ndarray) -> list[Detection]
-    Detection: bbox, confidence, handedness
-
-Replaceable: swap MediaPipe for a different detector without touching
-landmark extraction or downstream stages.
+axis/landmarks/extractor.py currently combines MediaPipe hand detection and
+21-point landmark extraction behind HandLandmarker.process(frame).
 """

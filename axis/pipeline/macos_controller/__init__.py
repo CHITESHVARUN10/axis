@@ -1,9 +1,6 @@
-"""macOS controller — cursor, clicks, scroll, window control via macOS APIs.
+"""macOS controller interface sketch; actual OS actions are already wired.
 
-Interface (implemented in Phase 3):
-    move_cursor(dx, dy)
-    click(button)
-    scroll(dx, dy)
-
-Uses Quartz (CGEvent) — installed but intentionally not wired up yet.
+axis/macos/real_cursor.py implements Quartz movement, clicks, drag events,
+and pixel scrolling. main.py routes control decisions to that controller.
+Window management and generic action dispatch remain future work.
 """

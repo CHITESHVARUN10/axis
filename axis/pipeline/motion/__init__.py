@@ -1,8 +1,6 @@
-"""Motion engine — temporal smoothing, dead zones, velocity.
+"""Motion stage interface sketch; runtime logic lives in other packages.
 
-Interface (implemented in Phase 2+):
-    update(landmarks) -> MotionState
-    MotionState: position, velocity, confidence, frame_timestamp
-
-Also home of the interaction state machine (Idle → Tracking → …).
+axis/cursor/ supplies pointer filtering and interaction state;
+axis/gestures/differentiator.py tracks scroll strokes, and recorder.py
+captures manual training. This package has no runtime implementation.
 """

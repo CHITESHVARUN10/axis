@@ -4,12 +4,22 @@
 
 | | |
 |---|---|
-| **Status** | Draft — Phase 1 planning |
+| **Status** | Product targets; Python prototype implements core pointer actions |
 | **Owner** | Product Owner (TBD assignment) |
 | **Version** | 0.1 |
-| **Last Updated** | August 2026 |
+| **Last Updated** | October 2026 |
 
-> **Naming note:** The source vision document titles the project "Axis" but refers to it as "Access" throughout the body text. This PRD uses **Axis** as the working name — confirm before external-facing use (README, App Store listing, marketing) since the two aren't interchangeable in search/branding.
+> **Implementation status:** This document describes product requirements, including unfinished work. See [README.md](README.md) for current behavior and setup. The working project name is Axis.
+
+### Current prototype (October 2026)
+
+- Implemented: webcam/Continuity Camera input, MediaPipe landmarks, relative pointer movement, left/right/double-click routing, dragging, proportional two-finger scrolling, precision slowdown, optional hotkey/inactivity gating, debug UI/tutorial, and local motion templates.
+- Scroll uses index + middle extended with a relaxed/curling pinky. An open palm controls movement. A stroke locks its direction; backward wobble produces no reverse wheel events or duplicate forward travel. Pausing or resetting the pose allows another direction.
+- Clicking accepts thumb + index contact; the middle finger is optional. Pinches take priority over motion classification. Experimental zoom labels are opt-in and have no OS action handler.
+- The camera starts with the program and keeps running while cursor control is paused. Camera activation/deactivation tied to sessions in §6.1 and §10 is still a target, not implemented behavior.
+- Actions currently route through Python control logic. The configurable Action Registry in §8.3 and plugin system are not implemented; `axis/pipeline/` contains interface sketches.
+- Training records the primary hand in manual 20-second windows and saves compact templates. User static signatures can be saved, but custom static recognition/actions and automatic calibration remain unfinished.
+- Native app packaging, window management, navigation actions, and full multi-monitor support remain future work. Automated tests use synthetic hands and mocked OS calls; live ergonomic validation is still needed.
 
 ---
 
@@ -235,7 +245,7 @@ These are suggested starting metrics, not yet committed targets:
 
 ## 13. Open Questions & Risks
 
-- **Naming:** "Axis" (title) vs. "Access" (body text) — needs a single confirmed name before any public-facing work.
+- **Naming:** Axis is the current working name; the older source vision also used "Access".
 - **Performance:** Python + MediaPipe running continuous frame processing may be CPU/battery-heavier than the "lightweight" principle demands — worth an early prototyping spike to validate against real constraints, with a native (Swift/Vision framework) fallback path considered if needed.
 - **Accessibility positioning:** the doc doesn't position this as an assistive-technology product, but the feature set (hands-free control) will likely attract that audience — worth deciding intentionally rather than by default.
 - **False positives:** everyday hand movement (talking, gesturing while on a call, eating) near the camera during an active session could trigger unintended actions — needs explicit false-positive mitigation strategy beyond the dead zone.

@@ -1,6 +1,10 @@
-"""Config loader — reads gesture definitions and action bindings.
+"""Configuration helpers for gesture/action reference data and runtime tuning.
 
-Defaults to ./axis/config, overridable via --config or AXIS_CONFIG_DIR.
+Config can read all JSON files from a supplied directory, defaulting to
+axis/config. The live entry point loads cursor.json and differentiator.json
+from --config (or that same default directory). Action bindings and gesture
+signature JSON remain reference data, not runtime dispatch configuration.
+User data/model storage is separate and uses AXIS_HOME, default ~/.axis.
 """
 
 import json

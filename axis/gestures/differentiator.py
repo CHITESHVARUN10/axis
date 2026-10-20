@@ -1,36 +1,29 @@
-"""Motion differentiator — decide *which* dynamic gesture a hand is doing.
+"""Stateful two-finger scroll recognition and optional zoom labels.
 
-The core idea (from the plan): split dynamic gestures by **palm translation
-vs. finger articulation** *first*, then disambiguate within a branch.
+Index+middle extended and pinky relaxed/curling arms scrolling before travel
+starts. Displacement accumulates from the stroke origin, so slow strokes are
+not lost to a short sliding window. Direction locks until a brief stop or
+pose reset. One missed pose frame pauses output without moving the pointer.
+Learned embeddings refine labels, never the geometric direction.
 
-  - Zoom in/out   = the palm stays put while the thumb-index spread ratio
-                    changes (spread slope above threshold, displacement
-                    below threshold). Checked first so an articulating
-                    stationary hand is never treated as static.
-  - Scroll/swipe  = the palm translates across the camera plane with a
-                    scroll-compatible hand shape (index+middle extended).
-  - Static poses  = no meaningful path length at all (pinch/fist/open palm).
-
-Learned motion embeddings only *refine* a branch — they never decide between
-scroll and zoom. That kills the scroll-vs-zoom confusion: a translating palm
-is never zoom, an articulating stationary palm is never scroll.
-
-All quantities are scale-invariant (normalized by palm size).
+Zoom classification uses stationary-palm finger articulation only when
+explicitly enabled. The recognizer gives formed click pinches priority;
+there is no OS zoom handler. Distances are normalized by palm size.
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import List, Optional, Tuple
 
 import numpy as np
 
 from axis.gestures.definitions import (
-    FINGER_INDEX,
-    FINGER_MIDDLE,
-    FINGER_PINKY,
     MotionRegistry,
     MotionTemplate,
+    SCROLL_GESTURE_DIRECTIONS,
     finger_pattern,
     is_scroll_shape,
     palm_size,
@@ -44,17 +37,18 @@ PALM_CENTER_IDX = [0, 5, 9, 13, 17]
 THUMB_TIP = 4
 INDEX_TIP = 8
 
-# Scroll requires the two-finger pose: index + middle extended, pinky
-# folded (thumb and ring ignored — both read noisy on real hands).
-# A full open palm (pinky OUT) NEVER scrolls — it moves the cursor.
-SCROLL_MIN_FINGERS = FINGER_INDEX | FINGER_MIDDLE
-
 
 @dataclass
 class DifferentiatorConfig:
     """Thresholds for the differentiator. All in palm-size-normalized units."""
 
     window_frames: int = 8
+    zoom_enabled: bool = False  # experimental recognition; no OS zoom handler
+    scroll_pose_frames: int = 2
+    scroll_pose_release_frames: int = 2
+    scroll_pinky_margin: float = 0.25
+    scroll_stop_speed: float = 0.004  # palm-sizes/frame
+    scroll_stop_frames: int = 4
     path_min: float = 0.10        # below this: static branch
     scroll_disp_min: float = 0.12  # net displacement to declare scroll
     zoom_slope_min: float = 0.02  # normalized spread-ratio change / frame
@@ -67,6 +61,16 @@ class DifferentiatorConfig:
     def from_dict(cls, d: dict) -> "DifferentiatorConfig":
         known = {f for f in cls.__dataclass_fields__}
         return cls(**{k: v for k, v in d.items() if k in known})
+
+
+def load_differentiator_config(path: Optional[Path] = None) -> DifferentiatorConfig:
+    """Load runtime recognition tuning, with defaults for absent/invalid JSON."""
+    path = path or Path(__file__).resolve().parent.parent / "config" / "differentiator.json"
+    try:
+        with open(path) as f:
+            return DifferentiatorConfig.from_dict(json.load(f))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return DifferentiatorConfig()
 
 
 @dataclass
@@ -110,6 +114,52 @@ class MotionDifferentiator:
         self.config = config or DifferentiatorConfig()
         self._window = MotionWindow()
         self._last_committed: Tuple[str, str, float] = ("none", "", 0.0)
+        self._reset_scroll()
+
+    def _reset_scroll(self) -> None:
+        self._scroll_active = False
+        self._scroll_valid = False
+        self._pose_frames = 0
+        self._pose_misses = 0
+        self._stroke_origin = None
+        self._previous_center = None
+        self._stroke_direction = ""
+        self._still_frames = 0
+
+    def _update_scroll(self, hand: Hand, center: np.ndarray, size: float) -> None:
+        """Arm from the pose, then accumulate travel until a direction locks.
+
+        Slow strokes can cross the threshold over more than one sliding
+        window. One bad pose frame pauses wheel output without moving the
+        pointer or discarding the stroke. A brief stop re-arms direction.
+        """
+        cfg = self.config
+        self._scroll_valid = is_scroll_shape(hand.landmarks, cfg.scroll_pinky_margin)
+        if not self._scroll_valid:
+            self._pose_misses += 1
+            if not self._scroll_active or self._pose_misses >= cfg.scroll_pose_release_frames:
+                self._reset_scroll()
+            else:
+                self._previous_center = center.copy()
+            return
+        self._pose_misses = 0
+        self._pose_frames += 1
+        if self._stroke_origin is None:
+            self._stroke_origin = center.copy()
+        self._scroll_active = self._pose_frames >= max(cfg.scroll_pose_frames, 1)
+        if self._previous_center is not None:
+            speed = float(np.linalg.norm(center - self._previous_center)) / size
+            self._still_frames = self._still_frames + 1 if speed < cfg.scroll_stop_speed else 0
+            if self._still_frames >= cfg.scroll_stop_frames:
+                self._stroke_origin = center.copy()
+                self._stroke_direction = ""
+        self._previous_center = center.copy()
+        delta = (center - self._stroke_origin) / size
+        if not self._stroke_direction and np.linalg.norm(delta) >= cfg.scroll_disp_min:
+            if abs(delta[1]) >= abs(delta[0]):
+                self._stroke_direction = "down" if delta[1] > 0 else "up"
+            else:
+                self._stroke_direction = "right" if delta[0] > 0 else "left"
 
     # --- window upkeep --------------------------------------------------
 
@@ -124,6 +174,7 @@ class MotionDifferentiator:
             self.reset()
             return
         center = np.mean(lm[PALM_CENTER_IDX, :2], axis=0)
+        self._update_scroll(hand, center, size)
         ratio = float(np.linalg.norm(lm[INDEX_TIP, :2] - lm[THUMB_TIP, :2]) / size)
         w = self._window
         w.centers.append(center)
@@ -137,6 +188,7 @@ class MotionDifferentiator:
     def reset(self) -> None:
         self._window = MotionWindow()
         self._last_committed = ("none", "", 0.0)
+        self._reset_scroll()
 
     # --- features -------------------------------------------------------
 
@@ -187,12 +239,22 @@ class MotionDifferentiator:
             return "none", "", 0.0, ""
         f = self.features()
 
-        # 1) Zoom branch FIRST: fingers articulating while the palm stays
-        #    put. This must run before the static branch — a zoom keeps the
-        #    palm stationary, so path length is tiny and would otherwise be
-        #    swallowed by "static".
+        # Pose owns scroll mode even before enough travel to emit a wheel
+        # event. This prevents a slow scroll from moving the cursor instead.
+        if self._pose_frames:
+            direction = self._stroke_direction if self._scroll_active and self._scroll_valid else ""
+            if not direction:
+                return "scroll", "", 0.7, "Two fingers ready — move to scroll"
+            f["direction"] = direction
+            result = self._scroll_classify(f, motions)
+            self._last_committed = result[:3]
+            return result
+
+        # Opt-in zoom: finger articulation while the palm stays put. Scroll
+        # pose takes priority above; formed pinches are handled by the caller.
         if (
-            abs(f["spread_slope"]) >= self.config.zoom_slope_min
+            self.config.zoom_enabled
+            and abs(f["spread_slope"]) >= self.config.zoom_slope_min
             and np.hypot(*f["D"]) < self.config.scroll_disp_min
         ):
             direction = "in" if f["spread_slope"] > 0 else "out"
@@ -204,21 +266,7 @@ class MotionDifferentiator:
         if f["L"] < self.config.path_min:
             return self._hysteresis("static", "", 0.0) + ("",)
 
-        # 3) Scroll branch: two-finger palm translating. The shape gate
-        #    (index + middle out, pinky folded) keeps a moving open palm
-        #    on the cursor — it NEVER scrolls.
-        w = self._window
-        scroll_shape = False
-        if w.masks:
-            scroll_shape = (w.masks[-1] & SCROLL_MIN_FINGERS) == SCROLL_MIN_FINGERS and not (
-                w.masks[-1] & FINGER_PINKY
-            )
-        if scroll_shape and np.hypot(*f["D"]) >= self.config.scroll_disp_min:
-            kind, direction, score, label = self._scroll_classify(f, motions)
-            kind, direction, score = self._hysteresis(kind, direction, score)
-            return kind, direction, score, label
-
-        # 4) Ambiguous transition (moving but below latch, or wrong shape).
+        # Moving with a different pose remains available to the pointer.
         return self._hysteresis("none", "", 0.0) + ("",)
 
     # --- internals ------------------------------------------------------
@@ -243,6 +291,11 @@ class MotionDifferentiator:
 
         candidates: List[Tuple[MotionTemplate, float]] = []
         for t in motions.templates.values():
+            named_direction = SCROLL_GESTURE_DIRECTIONS.get(t.name)
+            if t.mirror_x:
+                named_direction = {"left": "right", "right": "left"}.get(named_direction, named_direction)
+            if named_direction and named_direction != t.direction:
+                continue  # ignore mislabeled return strokes from older training
             if t.direction not in ("up", "down", "left", "right"):
                 continue
             if t.direction != geo_dir:
@@ -321,5 +374,6 @@ __all__ = [
     "DifferentiatorConfig",
     "MotionDifferentiator",
     "MotionWindow",
+    "load_differentiator_config",
     "_spread_slope",
 ]

@@ -1,14 +1,10 @@
-"""Axis — privacy-first gesture interaction layer for macOS.
+"""Axis — on-device webcam gestures and macOS cursor control.
 
-Phase 1 entry point. Runs a dev harness:
-  - requests macOS camera permission
-  - opens the camera, runs MediaPipe hand landmarking
-  - recognizes pinch + scroll gestures (built-in rules + learned templates)
-  - shows the live feed with overlays when --debug is set
-  - when a motion isn't recognized: records it (~8s), shows a trail,
-    then offers to classify it (Scroll Down / Scroll Up / custom name)
-
-No real OS actions yet — detection and feedback only.
+Coordinates camera capture, landmark extraction, pose/motion recognition,
+relative pointer control, Quartz mouse events, and optional debug/training UI.
+Manual training records 20-second windows; unknown static signatures can be
+saved separately. Zoom recognition is experimental and opt-in. The camera
+runs until exit, including while the cursor session gate is paused.
 """
 
 from __future__ import annotations
@@ -18,6 +14,7 @@ import queue
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Optional
 
 import cv2
@@ -40,6 +37,7 @@ from axis.gestures import (
 )
 from axis.landmarks import HandData, HandLandmarker
 from axis.ui import DebugView
+from axis.gestures.differentiator import load_differentiator_config
 
 # --------------------------------------------------------------------------
 # Registration / classification prompt. Runs on a background thread so the
@@ -68,7 +66,7 @@ def _registration_worker(candidate: Recognition) -> None:
         gesture.id = _slugify(name) or "custom"
         gesture.name = name
         save_user_gesture(gesture)
-        print(f"\nRegistered gesture '{name}' — it will be recognized in future sessions.")
+        print(f"\nSaved gesture signature '{name}'.")
 
 
 def _continue_worker(view) -> None:
@@ -144,7 +142,11 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--config",
         default=None,
-        help="path to a custom config directory (default: ~/.axis)",
+        help="runtime config directory (default: axis/config; user data uses AXIS_HOME)",
+    )
+    parser.add_argument(
+        "--zoom", action="store_true",
+        help="enable experimental zoom recognition (display only; off by default to protect clicks)",
     )
     parser.add_argument(
         "--no-cursor",
@@ -176,9 +178,8 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         type=int,
         default=1,
         choices=[1, 2],
-        help="maximum number of hands to track (1 is ~2x faster and the "
-        "gesture engine only uses the primary hand; use 2 for two-hand "
-        "gesture recording)",
+        help="maximum hands to detect (default 1); recognition and training "
+        "use the highest-confidence hand even when 2 are detected",
     )
     parser.add_argument(
         "--timeout",
@@ -212,12 +213,20 @@ def _control_frame(control, pointer, real_cursor, overlay, rec, primary,
     """
     hand_present = primary is not None
     c = _palm_center(primary) if hand_present else None
+    # Recognition uses sensor coordinates. Mirror the scroll input to the
+    # same selfie direction as the pointer; leave pointer input unmodified.
+    scroll_center = c
+    scroll_direction = getattr(rec, "scroll_direction", "")
+    if c is not None and cursor_config.mirror_x:
+        scroll_center = (1.0 - c[0], c[1])
+        scroll_direction = {"left": "right", "right": "left"}.get(scroll_direction, scroll_direction)
+    previous_state = control.state
     decision = control.update(
         rec.kind if hand_present else "none",
         hand_present,
-        scroll_direction=getattr(rec, "scroll_direction", ""),
+        scroll_direction=scroll_direction,
         cursor_pos=(pointer.pos_x, pointer.pos_y),
-        palm_center=c,
+        palm_center=scroll_center,
     )
     if overlay is not None:
         overlay.set_state(decision.state)
@@ -235,6 +244,19 @@ def _control_frame(control, pointer, real_cursor, overlay, rec, primary,
     def _toast(msg: str) -> None:
         if view is not None:
             view._toast(msg)
+
+    if decision.action in ("click", "double_click", "right_click"):
+        # Click the position already aimed at. Opening the fingers must not
+        # first move the pointer off a small target such as a Dock icon.
+        if decision.action == "double_click":
+            real_cursor.double_click("left")
+            _toast("Double click")
+        else:
+            right = decision.action == "right_click"
+            real_cursor.click("right" if right else "left")
+            _toast("Right click" if right else "Left click")
+        pointer.freeze(cursor_config.control.click_freeze_ms)
+        return (pointer.pos_x, pointer.pos_y)
 
     if decision.action == "scroll":
         if abs(decision.scroll_dy) + abs(decision.scroll_dx) > 0.05:
@@ -261,6 +283,8 @@ def _control_frame(control, pointer, real_cursor, overlay, rec, primary,
             overlay.update(pointer.pos_x, pointer.pos_y, True)
         return (pointer.pos_x, pointer.pos_y)
     if decision.state in ("tracking", "dragging") and hand_present:
+        if previous_state in ("idle", "clutched"):
+            pointer.sync_to(*real_cursor.get_position())
         cursor_pos = pointer.update(c, dt=dt)
         if cursor_pos is None:
             return (pointer.pos_x, pointer.pos_y)
@@ -274,17 +298,6 @@ def _control_frame(control, pointer, real_cursor, overlay, rec, primary,
             real_cursor.move_to(*cursor_pos)
         if overlay is not None:
             overlay.update(cursor_pos[0], cursor_pos[1], True)
-        if decision.action == "click":
-            real_cursor.click("left")
-            _toast("Left click")
-        elif decision.action == "double_click":
-            real_cursor.double_click("left")
-            _toast("Double click")
-        elif decision.action == "right_click":
-            real_cursor.click("right")
-            _toast("Right click")
-        if decision.action in ("click", "double_click", "right_click"):
-            pointer.freeze(cursor_config.control.click_freeze_ms)
         return cursor_pos
     pointer.reset()
     if overlay is not None:
@@ -333,9 +346,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     extractor = HandLandmarker(num_hands=max(int(args.hands), 1))
 
     # --- gesture engine -------------------------------------------------
+    config_dir = Path(args.config) if args.config else Path(__file__).parent / "axis" / "config"
+    differentiator_config = load_differentiator_config(config_dir / "differentiator.json")
+    if args.zoom:
+        differentiator_config.zoom_enabled = True
     registry = build_registry()
     motions = load_user_motions()
-    recognizer = GestureRecognizer(registry, motions=motions)
+    recognizer = GestureRecognizer(registry, motions=motions,
+                                   differentiator_config=differentiator_config)
 
     view = DebugView() if args.debug else None
     click_queue: "queue.Queue[tuple[int, int]]" = queue.Queue()
@@ -368,7 +386,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     from axis.macos.accessibility import ensure_accessibility, print_accessibility_guidance
     from axis.macos.real_cursor import RealCursorController
 
-    cursor_config = load_cursor_config()
+    cursor_config = load_cursor_config(config_dir / "cursor.json")
     requested_mode = args.cursor_mode or cursor_config.mode
     trusted = ensure_accessibility()
     cursor_mode = resolve_cursor_mode(requested_mode, trusted)
@@ -508,8 +526,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                             overlay.update(cursor_pos[0], cursor_pos[1], True)
                 else:
                     pointer.reset()
-                    if control is not None:
-                        control.update("none", False)
+                    if control is not None and real_cursor is not None:
+                        _control_frame(control, pointer, real_cursor, overlay,
+                                       rec, None, cursor_config, dt=dt, view=view)
                         if overlay_on:
                             overlay.set_state("clutched")
                     if overlay_on:
@@ -519,7 +538,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
             # Optional pinch-to-click (real mode only, edge-triggered;
             # control mode handles its own debounced clicks above).
-            if args.clicks and real_cursor is not None and control is None:
+            if args.clicks and real_cursor is not None and control is None and session_active:
                 is_pinch = rec.kind == "pinch"
                 if is_pinch and not was_pinch:
                     real_cursor.click("left")
@@ -565,7 +584,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if recorder.done:
                     # Save this window's variations, then either continue
                     # to the next window or stop.
-                    variations = recorder.finish_variations()
+                    variations = recorder.finish_variations(
+                        train_gesture_name or "", mirror_x=view.mirror_preview,
+                    )
                     view.record_count += 1
                     if variations:
                         for i, v in enumerate(variations):
@@ -633,7 +654,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # Keyboard fallback for gesture selection (the mouse may not
                 # map perfectly on Retina displays):
                 #   [  previous gesture   ]  next gesture
-                #   1..7  jump to gesture by number (1 = Scroll Down ...)
+                #   1..5  jump to gesture by number (1 = Scroll Down ...)
                 #   t     tutorial next step / toggle
                 if key == ord("["):
                     view.cycle_gesture(-1)
