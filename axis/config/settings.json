@@ -1,0 +1,84 @@
+{
+  "_about": "Axis defaults. Override any key in ~/.axis/settings.json (only the keys you change). Pinch/pose distances are fingertip gaps divided by palm length; the preview's meters show live values.",
+  "camera": {
+    "device": "auto",
+    "width": 1280,
+    "height": 720,
+    "mirror": true
+  },
+  "tracking": {
+    "min_detection_confidence": 0.5,
+    "min_presence_confidence": 0.5,
+    "min_tracking_confidence": 0.5,
+    "min_palm_px": 40.0
+  },
+  "pointer": {
+    "mode": "absolute",
+    "zone": [
+      0.2,
+      0.12,
+      0.8,
+      0.62
+    ],
+    "display": "main",
+    "min_cutoff": 1.0,
+    "beta": 0.006,
+    "d_cutoff": 1.0,
+    "driver_hz": 120.0,
+    "driver_tau_ms": 14.0,
+    "precision": 0.85,
+    "precision_start": 0.55,
+    "converge_px": 220.0,
+    "relative_gain": 1.6,
+    "relative_accel": 1.2
+  },
+  "pose": {
+    "extend": 0.55,
+    "curl": 0.4,
+    "frames": 3,
+    "fist_index_reach": 0.65,
+    "dropout_frames": 3
+  },
+  "pinch": {
+    "enter": 0.3,
+    "release": 0.44,
+    "frames": 2,
+    "middle_margin": 0.08,
+    "min_reach": 1.12,
+    "drag_start": 0.45,
+    "drag_delay_ms": 150.0,
+    "travel_smoothing": 0.3,
+    "hold_ms": 0.0,
+    "release_lock_ms": 140.0,
+    "double_click_px": 10.0
+  },
+  "scroll": {
+    "mode": "joystick",
+    "deadzone": 0.12,
+    "range": 0.9,
+    "max_speed": 2400.0,
+    "curve": 1.6,
+    "drag_gain": 2.2,
+    "horizontal": true,
+    "invert": false
+  },
+  "swipe": {
+    "distance": 1.1,
+    "window_ms": 700.0,
+    "cooldown_ms": 600.0
+  },
+  "engage": {
+    "min_upright": 0.25,
+    "frames": 3,
+    "drop_upright": -0.1,
+    "drop_ms": 350.0,
+    "lost_ms": 250.0,
+    "drag_lost_ms": 450.0
+  },
+  "actions": {
+    "swipe_left": "cmd+]",
+    "swipe_right": "cmd+[",
+    "swipe_up": "ctrl+up",
+    "swipe_down": "ctrl+down"
+  }
+}

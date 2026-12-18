@@ -1,5 +1,5 @@
-"""UI subsystem: debug view rendering."""
+"""Preview window (HUD)."""
 
-from axis.ui.debug_view import DebugView
+from axis.ui.hud import Hud
 
-__all__ = ["DebugView"]
+__all__ = ["Hud"]

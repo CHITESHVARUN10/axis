@@ -1,7 +1,17 @@
-"""Camera subsystem: permission handling + frame capture + device discovery."""
+"""Camera subsystem: permissions, device discovery, low-latency capture."""
 
-from axis.camera.camera import Camera, CameraError, FrameCallback
-from axis.camera.devices import list_cameras, resolve_camera
+from axis.camera.camera import Camera, CameraError, Frame, ensure_permission
+from axis.camera.devices import index_for, list_cameras, pick_camera, resolve_camera
 from axis.camera.permissions import CameraPermission
 
-__all__ = ["Camera", "CameraError", "FrameCallback", "CameraPermission", "list_cameras", "resolve_camera"]
+__all__ = [
+    "Camera",
+    "CameraError",
+    "CameraPermission",
+    "Frame",
+    "ensure_permission",
+    "index_for",
+    "list_cameras",
+    "pick_camera",
+    "resolve_camera",
+]

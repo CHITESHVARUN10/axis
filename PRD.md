@@ -7,19 +7,17 @@
 | **Status** | Product targets; Python prototype implements core pointer actions |
 | **Owner** | Product Owner (TBD assignment) |
 | **Version** | 0.1 |
-| **Last Updated** | October 2026 |
+| **Last Updated** | December 2026 |
 
 > **Implementation status:** This document describes product requirements, including unfinished work. See [README.md](README.md) for current behavior and setup. The working project name is Axis.
 
-### Current prototype (October 2026)
+### Current prototype (December 2026)
 
-- Implemented: webcam/Continuity Camera input, MediaPipe landmarks, relative pointer movement, left/right/double-click routing, dragging, proportional two-finger scrolling, precision slowdown, optional hotkey/inactivity gating, debug UI/tutorial, and local motion templates.
-- Scroll uses index + middle extended with a relaxed/curling pinky. An open palm controls movement. A stroke locks its direction; backward wobble produces no reverse wheel events or duplicate forward travel. Pausing or resetting the pose allows another direction.
-- Clicking accepts thumb + index contact; the middle finger is optional. Pinches take priority over motion classification. Experimental zoom labels are opt-in and have no OS action handler.
-- The camera starts with the program and keeps running while cursor control is paused. Camera activation/deactivation tied to sessions in §6.1 and §10 is still a target, not implemented behavior.
-- Actions currently route through Python control logic. The configurable Action Registry in §8.3 and plugin system are not implemented; `axis/pipeline/` contains interface sketches.
-- Training records the primary hand in manual 20-second windows and saves compact templates. User static signatures can be saved, but custom static recognition/actions and automatic calibration remain unfinished.
-- Native app packaging, window management, navigation actions, and full multi-monitor support remain future work. Automated tests use synthetic hands and mocked OS calls; live ergonomic validation is still needed.
+- Implemented: iPhone (Continuity Camera) auto-selection with reconnect, latest-frame capture, MediaPipe landmarks, absolute (default) or relative pointer, precision slowdown and click lock, left/double/triple click, right click (thumb + middle pinch), pinch-drag, joystick or drag scrolling, three-finger swipes bound to shortcuts (back/forward, Mission Control), fist freeze, raise-hand engagement, pause key, preview HUD.
+- Poses are classified from 3-D world landmarks normalized by palm length, with per-finger hysteresis; a fist is never read as a pinch.
+- Swipe bindings are configurable (`actions` in settings), a first step toward the Action Registry in §8.3. Other gesture → action mappings and the plugin system are not configurable yet.
+- Motion-template training and custom static gesture registration were removed in favour of robust rule-based poses with tunable, visible thresholds. Personal calibration (§7.3) remains future work.
+- The camera runs while Axis runs; hotkey-activated camera sessions (§6.1, §10), window management, Dock navigation and native app packaging remain future work.
 
 ---
 

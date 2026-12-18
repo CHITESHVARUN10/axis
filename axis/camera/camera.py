@@ -1,13 +1,22 @@
-"""Camera access — open the built-in webcam via OpenCV and yield frames.
+"""Low-latency camera capture.
 
-The application opens the camera on launch, including in headless mode,
-and reads frames directly. Optional subscribe()/pump() supports callbacks.
+A background thread reads frames as fast as the device delivers them and
+keeps only the newest one. The tracking loop therefore never processes a
+stale, queued frame, which was the main source of cursor lag: OpenCV's
+AVFoundation backend buffers frames, and any slow loop iteration used to
+push every later frame further behind real time.
+
+The device is re-resolved by name on every (re)open, so an iPhone used as a
+Continuity Camera that locks, sleeps or reconnects comes back even when its
+device index changes.
 """
 
 from __future__ import annotations
 
 import threading
-from typing import Callable, Optional
+import time
+from dataclasses import dataclass
+from typing import Callable, Optional, Union
 
 import cv2
 import numpy as np
@@ -18,107 +27,179 @@ from axis.camera.permissions import (
     request_camera_permission,
 )
 
-FrameCallback = Callable[[np.ndarray], None]
+Device = Union[int, str]
 
 
 class CameraError(RuntimeError):
-    """Raised when the camera cannot be opened or a frame cannot be read."""
+    """Raised when the camera cannot be opened."""
+
+
+@dataclass
+class Frame:
+    image: np.ndarray  # BGR
+    t: float           # time.monotonic() when the frame was read
+    seq: int           # increasing frame counter
+
+
+def ensure_permission() -> None:
+    """Raise CameraError when camera access is definitively denied.
+
+    A bare Python process has no Info.plist, so the request is attributed to
+    the terminal/IDE hosting it and may silently no-op; opening the device is
+    the real test.
+    """
+    try:
+        status = check_camera_permission()
+        if status == CameraPermission.NOT_DETERMINED:
+            status = request_camera_permission()
+    except RuntimeError:
+        return
+    if status in (CameraPermission.DENIED, CameraPermission.RESTRICTED):
+        raise CameraError(
+            "Camera permission denied. Allow camera access for your terminal "
+            "app in System Settings → Privacy & Security → Camera, then "
+            "restart it."
+        )
 
 
 class Camera:
+    """Threaded latest-frame camera reader."""
+
+    STALL_S = 2.0          # no frame for this long → reopen
+    REOPEN_EVERY_S = 3.0
+
     def __init__(
         self,
-        device: str | int = 0,
-        width: int = 640,
-        height: int = 480,
+        device: Device = 0,
+        width: int = 1280,
+        height: int = 720,
+        resolver: Optional[Callable[[Device], int]] = None,
+        capture_factory: Callable[..., "cv2.VideoCapture"] = None,
     ):
-        """Camera access via OpenCV's AVFoundation backend.
+        self.device = device
+        self.width = width
+        self.height = height
+        self._resolver = resolver
+        self._factory = capture_factory or self._default_factory
+        self._cap = None
+        self._lock = threading.Condition()
+        self._frame: Optional[Frame] = None
+        self._seq = 0
+        self._running = False
+        self._thread: Optional[threading.Thread] = None
+        self._last_frame_t = 0.0
+        self._fps = 0.0
+        self.status = "closed"
 
-        `device` is either an integer index (0 = default) or a device name
-        string (e.g. "iPhone Camera" — the Continuity Camera virtual device).
-        """
-        self._device: str | int = device
-        self._width = width
-        self._height = height
-        self._cap: Optional[cv2.VideoCapture] = None
-        self._subscribers: list[FrameCallback] = []
+    # --- lifecycle --------------------------------------------------------
 
-    # --- lifecycle ------------------------------------------------------
+    @staticmethod
+    def _default_factory(index: int):
+        return cv2.VideoCapture(index, cv2.CAP_AVFOUNDATION)
 
-    def ensure_permission(self) -> None:
-        """Prepare camera access; raise CameraError if definitively denied.
+    def _resolve_index(self) -> int:
+        if isinstance(self.device, int):
+            return self.device
+        if self._resolver is not None:
+            return self._resolver(self.device)
+        return int(self.device)
 
-        A bare CLI has no Info.plist usage description, so the AVFoundation
-        request may no-op — the real test is camera.open(). We only hard-fail
-        on an explicit DENIED/RESTRICTED status, and otherwise let open()
-        determine availability (with a clear error if it fails).
-        """
-        status = check_camera_permission()
-        if status in (CameraPermission.DENIED, CameraPermission.RESTRICTED):
+    def _open_capture(self) -> None:
+        index = self._resolve_index()
+        cap = self._factory(index)
+        if cap is None or not cap.isOpened():
+            if cap is not None:
+                cap.release()
             raise CameraError(
-                "Camera permission denied. Enable camera access for your "
-                "terminal app in System Settings → Privacy & Security → "
-                "Camera, then restart."
+                f"Could not open camera {self.device!r}. Make sure no other "
+                "app is using it (python main.py --list-cameras shows devices)."
             )
-        if status == CameraPermission.NOT_DETERMINED:
-            status = request_camera_permission()  # may no-op under a CLI
-            if status in (CameraPermission.DENIED, CameraPermission.RESTRICTED):
-                raise CameraError(
-                    "Camera permission denied. Enable camera access for your "
-                    "terminal app in System Settings → Privacy & Security → "
-                    "Camera, then restart."
-                )
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+        self._cap = cap
 
     def open(self) -> None:
-        """Open the camera device. Call after ensure_permission()."""
-        if self._cap is not None:
+        """Open the device and start the reader thread."""
+        if self._running:
             return
-        self._cap = cv2.VideoCapture(self._device)
-        if self._cap.isOpened():
-            # Lower resolution → less per-frame compute, less tracking lag.
-            self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
-            self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._height)
-        if not self._cap.isOpened():
-            self._cap = None
-            raise CameraError(
-                f"Could not open camera device {self._device!r}. Make "
-                "sure no other app is using it, or list available devices "
-                "with --list-cameras."
-            )
-
-    def read(self) -> Optional[np.ndarray]:
-        """Return the next frame (BGR), or None if the camera has failed."""
-        if self._cap is None:
-            return None
-        ok, frame = self._cap.read()
-        if not ok or frame is None:
-            return None
-        return frame
+        self._open_capture()
+        self._running = True
+        self._last_frame_t = time.monotonic()
+        self.status = "live"
+        self._thread = threading.Thread(target=self._run, name="axis-camera", daemon=True)
+        self._thread.start()
 
     def close(self) -> None:
+        self._running = False
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None
         if self._cap is not None:
             self._cap.release()
             self._cap = None
+        self.status = "closed"
+        with self._lock:
+            self._lock.notify_all()
 
-    def reopen(self) -> None:
-        """Release and re-open the device after a stream stall.
+    # --- reader thread ----------------------------------------------------
 
-        Raises CameraError if the device cannot be re-opened (e.g. iPhone
-        disconnected or another app grabbed it). The caller decides how
-        often to retry and how to surface the message.
+    def _run(self) -> None:
+        last_reopen = 0.0
+        while self._running:
+            cap = self._cap
+            ok, image = (False, None)
+            if cap is not None:
+                try:
+                    ok, image = cap.read()
+                except cv2.error:
+                    ok = False
+            now = time.monotonic()
+            if ok and image is not None:
+                with self._lock:
+                    self._seq += 1
+                    dt = now - self._last_frame_t
+                    if 0 < dt < 1.0:
+                        inst = 1.0 / dt
+                        self._fps = inst if self._fps == 0 else self._fps * 0.9 + inst * 0.1
+                    self._last_frame_t = now
+                    self._frame = Frame(image=image, t=now, seq=self._seq)
+                    self.status = "live"
+                    self._lock.notify_all()
+                continue
+            # No frame: maybe a transient hiccup, maybe the iPhone went away.
+            if now - self._last_frame_t >= self.STALL_S:
+                self.status = "reconnecting"
+                if now - last_reopen >= self.REOPEN_EVERY_S:
+                    last_reopen = now
+                    if self._cap is not None:
+                        self._cap.release()
+                        self._cap = None
+                    try:
+                        self._open_capture()
+                    except Exception:
+                        pass
+            time.sleep(0.01)
+
+    # --- consumer API -----------------------------------------------------
+
+    def read(self, after_seq: int = 0, timeout: float = 0.5) -> Optional[Frame]:
+        """Return the newest frame with ``seq > after_seq``.
+
+        Waits up to ``timeout`` seconds for one to arrive; returns None on
+        timeout so the caller can keep its UI responsive.
         """
-        self.close()
-        self.open()
+        deadline = time.monotonic() + timeout
+        with self._lock:
+            while self._frame is None or self._frame.seq <= after_seq:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not self._running:
+                    return None
+                self._lock.wait(remaining)
+            return self._frame
 
-    def subscribe(self, callback: FrameCallback) -> None:
-        self._subscribers.append(callback)
+    @property
+    def fps(self) -> float:
+        return self._fps
 
-    # --- convenience ----------------------------------------------------
 
-    def pump(self) -> None:
-        """Read one frame and deliver to subscribers. No-op if none."""
-        frame = self.read()
-        if frame is None:
-            return
-        for cb in self._subscribers:
-            cb(frame)
+__all__ = ["Camera", "CameraError", "Frame", "ensure_permission"]

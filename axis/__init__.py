@@ -1,3 +1,3 @@
-"""Axis — privacy-first gesture interaction layer for macOS."""
+"""Axis — control your Mac with hand gestures, on-device."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

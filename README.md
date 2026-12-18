@@ -1,10 +1,8 @@
 # Axis
 
-An open-source gesture controller for macOS. A webcam tracks your hand and moves the system cursor, clicks, drags, and scrolls. Recognition runs on-device. This is a Python development harness with an OpenCV interface; the longer-term product requirements are in [PRD.md](PRD.md).
+Control your Mac with hand gestures. A camera (an iPhone via Continuity Camera works best) watches your hand; Axis moves the real macOS cursor, clicks, drags, scrolls and fires shortcuts. Everything runs on-device; no frames leave your Mac.
 
 ## Setup
-
-Use Python 3.11 with the versions pinned in `requirements.txt`:
 
 ```bash
 python3.11 -m venv .venv
@@ -13,128 +11,108 @@ pip install -r requirements.txt
 python main.py
 ```
 
-The first run downloads the MediaPipe hand landmarker model (~8 MB) into `~/.axis/models/`. Subsequent inference uses the local model. No camera frames or gesture recordings are uploaded.
+The first run downloads the MediaPipe hand model (~8 MB) to `~/.axis/models/`.
 
-Grant Camera permission to the terminal or IDE running Axis. For real cursor actions, also grant that host app Accessibility permission under System Settings → Privacy & Security, then relaunch Axis.
+Grant your terminal (or IDE) two permissions in **System Settings → Privacy & Security**, then restart it:
 
-## Using the controller
+- **Camera**, to see your hand
+- **Accessibility**, to move the cursor and click. Without it Axis runs in dry-run mode: tracking and preview only.
 
-```bash
-python main.py --cursor-mode control
-```
+### Using your iPhone as the camera
 
-If Accessibility permission is missing, Axis falls back to a visual avatar cursor; it cannot interact with applications in that mode. Watch the startup message for the effective mode.
+With `"device": "auto"` (the default), Axis picks a connected iPhone automatically and falls back to the first camera otherwise. `python main.py --list-cameras` shows what is available. `--camera 1` or `--camera "c270"` forces a specific device.
 
-| Action | Gesture |
+- Mount the phone in **landscape**, near the top or bottom of your display, facing you.
+- Sit so your raised hand is roughly 40–100 cm from the phone. Even light on your hand matters more than resolution.
+- If the wireless stream stutters, connect the phone with a USB cable. When the stream drops (phone locked or moved), Axis reconnects by itself.
+
+## Gestures
+
+Raise your hand, palm toward the camera, to take control. Lower it, or drop it out of view, to give control back, for example while typing.
+
+| Gesture | Action |
 |---|---|
-| Move / hover | Open palm; drift your hand |
-| Left click | Bring thumb and index together, then release within about 0.6 seconds |
-| Double click | Two pinch-releases within 0.5 seconds at the same spot |
-| Right click | Hold the pinch still for about 0.6 seconds |
-| Drag | Hold a pinch for at least 0.3 seconds and move; release to drop |
-| Scroll | Extend index and middle, relax/curl the pinky, then move your hand |
-| Freeze / re-center | Make a fist, or take your hand out of view |
+| **Open hand**, move it | Move the cursor. The box in the preview spans your whole screen. |
+| **Pinch** thumb + index, release | Left click. Two quick pinches = double click, three = triple. |
+| **Pinch and move** a few cm in one direction | Press and drag; release to drop. A shaky hand or fingers springing open never counts as a drag. |
+| **Pinch** thumb + **middle** finger | Right click. |
+| **V** (index + middle up, ring + pinky curled), then move | Scroll. Works like a joystick: the further you move from where the V started, the faster it scrolls. Back to the start point = stop. Up/down and left/right. |
+| **Three fingers** up, quick flick | Swipe → right = Back (`cmd+[`), left = Forward (`cmd+]`), up = Mission Control, down = App windows. |
+| **Fist** | Freeze the cursor (relative mode: clutch to re-centre your hand). |
 
-A thumb+index+middle pinch also works, but the middle finger no longer needs to touch the thumb. A closed fist cancels a pending click. Cursor gain drops as the index approaches the thumb, and the release frame clicks at the position already aimed at, helping with small targets such as Dock icons.
+The cursor slows down as your thumb approaches a fingertip, and it is locked while you pinch, so clicks land exactly where you aimed. It stays locked for a moment after release, so springing your fingers open doesn't nudge it. A real fist is never read as a click, even though the thumb touches the index finger.
 
-### Getting a steady scroll
+### The preview window
 
-1. Position the cursor over the content with an open palm.
-2. Extend index and middle while curling the pinky. Thumb and ring position are ignored. The label **Two fingers ready — move to scroll** means the pointer is held still and the scroll pose is armed.
-3. Stroke upward or downward to scroll in that direction. Horizontal strokes work too, following the mirrored preview.
-4. Pause briefly (four still frames, about 0.13 seconds at 30 fps) before reversing direction, or make a fist to reset and re-center.
-5. Open the palm to return to pointer movement. A short 0.35-second settling period keeps the pointer steady on leaving scroll mode.
+- **Header**: current state, the last action, camera frame rate and processing time.
+- **Skeleton**: fingertip rings turn green when a finger counts as extended.
+- **click / right meters**: the live thumb-to-fingertip gap. The pinch starts at the green tick and releases at the yellow tick. A grey bar means the fingertips are tucked into the palm (a fist, so it's ignored).
+- While scrolling, an arrow shows your offset from the start point; the small circle is the dead zone.
 
-An open palm moves the pointer; it does not scroll. Scroll direction locks after about 0.12 palm-sizes of travel, including slow travel accumulated over multiple frames. A slightly curled pinky is accepted, and one missed pose frame pauses wheel output without switching back to pointer movement.
+Keys (with the preview focused): **space** pause/resume, **m** absolute/relative pointer, **h** cheat sheet, **q** quit. `--hotkey 101` adds a global pause key (F9); this needs Input Monitoring permission.
 
-Wheel output follows new travel along the locked direction. Backward jitter and returning to the same point produce no extra wheel events. Small movements accumulate past a one-pixel noise threshold; per-frame output is capped. After a pause, a new stroke can lock to another direction.
+## Tuning
 
-Zoom recognition is **off by default** because closing/opening a click pinch also changes thumb-index spread. `--zoom` (or `zoom_enabled` in the recognition config) enables experimental zoom labels; there is currently no OS zoom action. Formed click pinches take priority. Zoom is not a training target.
+Defaults live in [`axis/config/settings.json`](axis/config/settings.json). Put only the keys you want to change in `~/.axis/settings.json`, for example:
 
-### Modes and options
-
-```bash
-python main.py                       # auto: control if trusted, otherwise avatar
-python main.py --cursor-mode avatar  # click-through visual arrow only
-python main.py --cursor-mode real    # pointer movement; optional pinch clicks
-python main.py --cursor-mode real --clicks
-python main.py --no-cursor            # recognition and debug view only
-python main.py --no-debug             # no preview window
-python main.py --list-cameras
-python main.py --camera "iphone"      # case-insensitive camera-name substring
-python main.py --hands 2              # detect two hands; primary hand drives gestures
-python main.py --timeout 60
-python main.py --hotkey 97            # optional global keycode toggles cursor control
-python main.py --config /path/to/config
+```json
+{
+  "pointer": { "zone": [0.25, 0.15, 0.75, 0.60] },
+  "pinch":   { "enter": 0.34, "release": 0.48 },
+  "scroll":  { "max_speed": 1600, "invert": true },
+  "actions": { "swipe_left": "ctrl+right", "swipe_right": "ctrl+left" }
+}
 ```
 
-`control` mode provides scrolling, dragging, and timed clicks. `real` mode moves the pointer and optionally clicks when a pinch first appears; it does not run the control-mode action state machine. The avatar is a separate AppKit arrow; it cannot click or scroll apps.
+| Setting | What it does |
+|---|---|
+| `pointer.zone` | Region of the camera image `[x0, y0, x1, y1]` that maps to the full screen. Smaller = less arm movement, more sensitivity. |
+| `pointer.mode` | `absolute` (cursor goes where your hand is) or `relative` (trackpad-like, with acceleration). Also `--mode`. |
+| `pointer.min_cutoff` / `beta` | Smoothing. Lower `min_cutoff` = steadier when still; higher `beta` = less lag when moving fast. |
+| `pointer.display` | `main` or `all` (span every display). |
+| `pinch.enter` / `release` | Click thresholds as a fraction of palm length; watch the **click** meter to pick values for your hand. |
+| `pinch.min_reach` | Lower it if pinches show a grey meter. |
+| `pinch.drag_start` | How far (palm lengths) a pinch must deliberately move to become a drag. Raise it if clicks still turn into drags. |
+| `pinch.travel_smoothing`, `drag_delay_ms` | Jitter filtering on pinch movement, and how long movement is ignored while the pinch closes. |
+| `pinch.hold_ms` | Set e.g. `450` to also press the button when a still pinch is held that long (off by default). |
+| `scroll.mode` | `joystick` (default) or `drag` (content follows your hand). Also `--scroll`. |
+| `scroll.deadzone`, `range`, `max_speed`, `invert` | Scroll feel. |
+| `actions.swipe_*` | Any shortcut: `cmd`, `ctrl`, `alt`/`opt`, `shift`, `fn` + a key (`a`–`z`, `0`–`9`, `left`, `up`, `tab`, `space`, `f1`–`f12`, `[`, `]`, ...). |
+| `engage.min_upright` | How upright your hand must be to take control. |
 
-The camera opens when Axis starts. The inactivity timer and hotkey gate cursor control; **they do not stop the camera or inference**. Hand detection refreshes activity automatically unless the hotkey has forced the session off. Quit Axis to release the camera. Camera-off-by-default sessions remain a PRD requirement, not current behavior.
+`--config file.json` merges one more file on top (handy for per-setup profiles).
 
-Press **q** or **Ctrl+C** to quit, **t** or **?** for the tutorial, and **ESC** to cancel a recording. Ring colors indicate tracking (green), clutch (yellow), dragging (blue), and scrolling (purple).
-
-### Camera and performance
-
-Camera capture requests 640×480. MediaPipe extracts 21 normalized landmarks per hand with EMA smoothing; one hand is tracked by default. The primary hand is the highest-confidence detection. RGB conversion and mirrored preview buffers are reused. A stalled camera stream triggers rate-limited reopen attempts, useful when a Continuity Camera disconnects.
-
-For iPhone input, enable Continuity Camera on the phone, check `--list-cameras`, and select its name with `--camera`. Availability depends on the macOS Continuity Camera connection.
-
-## Training
-
-Scrolling works through geometric rules without training. Templates can refine a scroll label for a user's motion, but cannot change its geometric direction.
-
-The debug navbar offers **Scroll Down**, **Scroll Up**, **Scroll Left**, **Scroll Right**, and **Custom**. Click the selector or press **1–5** / **[** / **]** to choose a target, then **TRAIN**.
-
-- Each window records 20 seconds. Perform repeated strokes with short pauses between them.
-- Recordings are split into strokes and converted into compact path embeddings with finger-pattern and speed features. Only these templates are saved to `~/.axis/motions.json`; raw recordings are not persisted.
-- For a named scroll target, return strokes in the opposite direction are discarded. Inconsistent named templates from older sessions are ignored during label matching.
-- Windows repeat until **STOP**. Every three windows, a background terminal prompt asks whether to continue. The camera keeps running while the prompt waits.
-- Training uses the primary hand, even with `--hands 2`. `Custom` stores motion templates that can refine scroll labels; it does not create arbitrary new action handlers.
-
-An unknown pose held for about 0.3 seconds can be named in a terminal prompt and saved as a static signature in `~/.axis/gestures.json`. Custom static signatures are loaded, but returning their labels/actions from recognition is not yet implemented.
-
-## Runtime structure and configuration
-
-`main.py` coordinates the live pipeline:
+## How it works
 
 ```text
-OpenCV camera → MediaPipe landmarks → GestureRecognizer
-    → MotionDifferentiator / static poses → ControlState
-    → RelativePointer / Quartz events + AppKit overlay + OpenCV debug view
+camera thread (keeps only the newest frame)
+  → mirror → MediaPipe hand landmarks (~4 ms on Apple silicon)
+  → features from 3-D world landmarks, divided by palm length
+  → pose classifier (per-finger hysteresis, short debounce)
+  → interaction engine (state machine → cursor target + commands)
+  → 120 Hz cursor thread (glides between frames, posts Quartz events)
+  → preview HUD
 ```
 
-| Code | Responsibility |
+| Code | Role |
 |---|---|
-| `axis/camera/` | Camera permissions, discovery, capture, reconnect |
-| `axis/landmarks/` | Model cache, MediaPipe detection, landmark smoothing |
-| `axis/gestures/` | Pose rules, scroll stroke state, optional zoom, training/templates |
-| `axis/cursor/` | Interaction state, relative movement, filters, overlay |
-| `axis/macos/` | Accessibility checks and actual Quartz mouse events |
-| `axis/session/` | Inactivity gate and optional global hotkey |
-| `axis/ui/` | Preview, training navbar, tutorial, action feedback |
-| `axis/pipeline/` | Interface sketches for future modularization; no runtime implementations |
+| `axis/camera/` | Device discovery (iPhone auto-pick), threaded latest-frame capture, reconnect |
+| `axis/landmarks/` | Model download, MediaPipe wrapper (image + world landmarks) |
+| `axis/gestures/` | `features.py` (3-D measurements), `poses.py` (classification) |
+| `axis/control/` | `pointer.py` (zone mapping, One Euro filter, precision), `engine.py` (gestures → actions) |
+| `axis/macos/` | Quartz events + cursor driver, displays, App Nap opt-out, permissions, hotkey |
+| `axis/ui/hud.py` | Preview window |
+| `axis/settings.py` | Typed settings with user overrides |
 
-Runtime configuration defaults to `axis/config/`. `--config` selects another directory for `cursor.json` and `differentiator.json`; missing files use defaults. User data and the model cache use `~/.axis/`, overridable with `AXIS_HOME`.
+Why it feels faster than before: frames are never queued, landmarks are smoothed once (on the cursor target only) instead of three times, the cursor is updated at 120 Hz instead of 30, and the process opts out of App Nap so macOS doesn't throttle it when the preview window is covered.
 
-- **`cursor.json`**: mode, mirroring, pointer gain/smoothing, click/drag timings, `control.scroll_gain_px`, `control.scroll_max_px`, and `control.scroll_deadzone_px`. Reduce `scroll_gain_px` if strokes scroll too far.
-- **`differentiator.json`**: scroll displacement threshold, pose debounce, relaxed-pinky margin, stop threshold/frame count, template scoring, and optional zoom. These settings are loaded by the live recognizer.
-- **`actions.json`**: proposed action bindings. Current control actions are implemented in Python; editing this file does not rebind them.
-- **`gestures.json`**: reference built-in signatures. Runtime built-ins are constructed in `recognizer.py`; this file is not the source of runtime pose rules.
-
-## Tests and current limitations
+## Tests
 
 ```bash
-python -m pytest tests/ -q
+python -m pytest -q
 ```
 
-Tests use synthetic landmark sequences and mocked camera/OS calls. They cover pose recognition, slow and jittering scroll strokes, direction locking/re-arming, pinch approach/release, click targeting, lost-hand drag release, training, filters, and configuration. Passing these tests does not replace live webcam testing across hands, lighting, and camera angles.
-
-Recognition uses geometric thresholds and template matching, with no automatic personal calibration. Most static poses require three consecutive frames; a held pinch uses a wider release threshold and two release frames to tolerate jitter. A scroll stroke suppresses reversal until a pause or pose reset. Multi-monitor layouts with negative display coordinates are not fully supported. Window management, navigation actions, plugins, configurable action handlers, and native app packaging remain planned.
-
-## Dependencies
-
-Pinned in `requirements.txt`: MediaPipe, OpenCV, NumPy, and PyObjC frameworks for Quartz, AVFoundation, Cocoa, and ApplicationServices. There is no web service or cloud inference dependency.
+The tests cover pose classification on real MediaPipe output (from public MediaPipe test images) and on synthetic 3-D hands, plus the interaction engine, pointer mapping, Quartz event construction (with a fake Quartz), the camera reader, and settings. Live feel still depends on your camera, lighting and hand. Use the preview meters to tune.
 
 ## License
 

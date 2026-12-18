@@ -1,15 +1,16 @@
-"""Camera device discovery via AVFoundation.
+"""Camera discovery via AVFoundation.
 
-Lists available camera devices by localized name (e.g. "FaceTime HD
-Camera", "iPhone Camera" — the Continuity Camera virtual device). OpenCV's
-AVFoundation backend can open devices by index; name→index resolution is
-done here so `--camera "iPhone Camera"` works reliably regardless of
-device ordering.
+OpenCV's AVFoundation backend opens devices by index, in the same order
+AVFoundation enumerates them. Names are resolved to indices here so
+``--camera iphone`` keeps working when devices connect and the order shifts.
 """
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Optional, Union
+
+# Substrings that identify an iPhone/iPad used as a Continuity Camera.
+PREFERRED_NAMES = ("iphone", "continuity", "ipad")
 
 
 def _av_devices():
@@ -19,31 +20,58 @@ def _av_devices():
 
 
 def list_cameras() -> List[str]:
-    """Return localized names of all video capture devices."""
+    """Localized names of all video capture devices, in index order."""
     names = []
     for d in _av_devices():
         try:
             names.append(str(d.localizedName()))
         except Exception:
-            continue
+            names.append("?")
     return names
 
 
-def resolve_camera(name: str) -> Optional[int]:
-    """Resolve a device name to its AVFoundation enumeration index.
-
-    Returns None if no device matches (case-insensitive substring match).
-    OpenCV and AVFoundation enumerate devices in the same order, so the
-    index works for cv2.VideoCapture(index).
-    """
-    wanted = name.lower()
-    for i, d in enumerate(_av_devices()):
-        try:
-            if wanted in str(d.localizedName()).lower():
-                return i
-        except Exception:
-            continue
+def resolve_camera(name: str, names: Optional[List[str]] = None) -> Optional[int]:
+    """Index of the first device whose name contains ``name`` (case-insensitive)."""
+    wanted = name.lower().strip()
+    names = list_cameras() if names is None else names
+    for i, n in enumerate(names):
+        if wanted and wanted in n.lower():
+            return i
     return None
 
 
-__all__ = ["list_cameras", "resolve_camera"]
+def pick_camera(device: Union[str, int], names: Optional[List[str]] = None) -> Union[str, int]:
+    """Turn the ``camera.device`` setting into something Camera can open.
+
+    - an int / digit string → that index
+    - "auto" → the iPhone (Continuity Camera) if one is connected, else 0
+    - any other string → that name (re-resolved on every reconnect)
+    """
+    if isinstance(device, int):
+        return device
+    text = str(device).strip()
+    if text.isdigit():
+        return int(text)
+    if text.lower() in ("", "auto"):
+        try:
+            names = list_cameras() if names is None else names
+        except Exception:
+            return 0
+        for i, n in enumerate(names):
+            if any(p in n.lower() for p in PREFERRED_NAMES):
+                return n
+        return 0
+    return text
+
+
+def index_for(device: Union[str, int]) -> int:
+    """Resolver used by Camera on every (re)open."""
+    if isinstance(device, int):
+        return device
+    idx = resolve_camera(device)
+    if idx is None:
+        raise RuntimeError(f"no camera named {device!r} is connected")
+    return idx
+
+
+__all__ = ["PREFERRED_NAMES", "index_for", "list_cameras", "pick_camera", "resolve_camera"]
