@@ -178,8 +178,17 @@ class MacOutput:
 class CursorDriver:
     """Glides the cursor to the latest target at ``hz``; runs commands in order.
 
+    It also posts the joystick scroll as a steady wheel stream: the camera
+    updates the speed ~30-60 times a second, the driver eases between those
+    updates and emits a small wheel event every tick, so pages glide instead
+    of jumping a frame's worth at a time. A speed that is not refreshed within
+    ``WHEEL_TIMEOUT_S`` stops, so a stalled camera can never leave it running.
+
     ``hz <= 0`` runs synchronously on the caller's thread (used by tests).
     """
+
+    WHEEL_TIMEOUT_S = 0.25
+    WHEEL_TAU_S = 0.045
 
     def __init__(self, out: MacOutput, hz: float = 120.0, tau_ms: float = 14.0):
         self.out = out
@@ -188,6 +197,9 @@ class CursorDriver:
         self._lock = threading.Lock()
         self._target: Optional[Tuple[float, float]] = None
         self._cur: Optional[Tuple[float, float]] = None
+        self._wheel_target = (0.0, 0.0)
+        self._wheel = (0.0, 0.0)
+        self._wheel_t = 0.0
         self._queue: "queue.Queue[Command]" = queue.Queue()
         self._running = False
         self._thread: Optional[threading.Thread] = None
@@ -217,12 +229,19 @@ class CursorDriver:
             if pos is None:
                 self._target = None
                 self._cur = None
+                self._wheel_target = self._wheel = (0.0, 0.0)  # hand gone: stop everything
                 return
             if self._target is None:
                 self._cur = self.out.cursor_position() if self.tau > 0 else pos
             self._target = (float(pos[0]), float(pos[1]))
         if self.hz <= 0:
             self._tick(1.0)
+
+    def set_wheel(self, vx: float, vy: float) -> None:
+        """Scroll continuously at (vx, vy) px/s (+x = left, +y = up)."""
+        with self._lock:
+            self._wheel_target = (float(vx), float(vy))
+            self._wheel_t = time.perf_counter()
 
     def submit(self, cmd: Command) -> None:
         self._queue.put(cmd)
@@ -250,8 +269,25 @@ class CursorDriver:
                     self._cur = (cmd.x, cmd.y)  # land exactly on the aim point
             self._safe(lambda c=cmd: self.out.perform(c))
 
+    def _tick_wheel(self, dt: float) -> None:
+        with self._lock:
+            if time.perf_counter() - self._wheel_t > self.WHEEL_TIMEOUT_S:
+                self._wheel_target = (0.0, 0.0)
+            (tx, ty), (vx, vy) = self._wheel_target, self._wheel
+            a = 1.0 - math.exp(-dt / self.WHEEL_TAU_S)
+            vx += (tx - vx) * a
+            vy += (ty - vy) * a
+            if tx == 0.0 and abs(vx) < 5.0:
+                vx = 0.0
+            if ty == 0.0 and abs(vy) < 5.0:
+                vy = 0.0
+            self._wheel = (vx, vy)
+        if vx or vy:
+            self._safe(lambda: self.out.scroll(vx * dt, vy * dt))
+
     def _tick(self, dt: float) -> None:
         self._drain()
+        self._tick_wheel(dt)
         with self._lock:
             target, cur = self._target, self._cur
             if target is None:

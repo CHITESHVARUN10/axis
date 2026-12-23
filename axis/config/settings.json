@@ -16,12 +16,12 @@
     "mode": "absolute",
     "zone": [
       0.2,
-      0.12,
+      0.26,
       0.8,
-      0.62
+      0.72
     ],
     "display": "main",
-    "min_cutoff": 1.0,
+    "min_cutoff": 0.8,
     "beta": 0.006,
     "d_cutoff": 1.0,
     "driver_hz": 120.0,
@@ -29,6 +29,12 @@
     "precision": 0.85,
     "precision_start": 0.55,
     "converge_px": 220.0,
+    "edge_pull": 0.35,
+    "dwell_ms": 160.0,
+    "dwell_speed": 110.0,
+    "dwell_radius_px": 22.0,
+    "dwell_gain": 0.12,
+    "dwell_break_speed": 500.0,
     "relative_gain": 1.6,
     "relative_accel": 1.2
   },
@@ -37,7 +43,8 @@
     "curl": 0.4,
     "frames": 3,
     "fist_index_reach": 0.65,
-    "dropout_frames": 3
+    "dropout_frames": 3,
+    "scroll_ring_max": 0.7
   },
   "pinch": {
     "enter": 0.3,
@@ -54,10 +61,13 @@
   },
   "scroll": {
     "mode": "joystick",
-    "deadzone": 0.12,
+    "deadzone": 0.15,
     "range": 0.9,
+    "min_speed": 120.0,
     "max_speed": 2400.0,
     "curve": 1.6,
+    "settle_ms": 150.0,
+    "smoothing_ms": 80.0,
     "drag_gain": 2.2,
     "horizontal": true,
     "invert": false

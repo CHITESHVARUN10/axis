@@ -36,18 +36,18 @@ Raise your hand, palm toward the camera, to take control. Lower it, or drop it o
 | **Pinch** thumb + index, release | Left click. Two quick pinches = double click, three = triple. |
 | **Pinch and move** a few cm in one direction | Press and drag; release to drop. A shaky hand or fingers springing open never counts as a drag. |
 | **Pinch** thumb + **middle** finger | Right click. |
-| **V** (index + middle up, ring + pinky curled), then move | Scroll. Works like a joystick: the further you move from where the V started, the faster it scrolls. Back to the start point = stop. Up/down and left/right. |
+| **V** (index + middle up, ring + pinky down; a half-curled ring finger is fine), then move | Scroll. Works like a joystick: hold the V still for a moment (that spot becomes the start point), then the further you move from it, the faster it scrolls, from a slow reading pace to fast. Back to the start point = stop; open the hand = stop. Up/down and left/right. Scrolling glides at 120 Hz. |
 | **Three fingers** up, quick flick | Swipe → right = Back (`cmd+[`), left = Forward (`cmd+]`), up = Mission Control, down = App windows. |
 | **Fist** | Freeze the cursor (relative mode: clutch to re-centre your hand). |
 
-The cursor slows down as your thumb approaches a fingertip, and it is locked while you pinch, so clicks land exactly where you aimed. It stays locked for a moment after release, so springing your fingers open doesn't nudge it. A real fist is never read as a click, even though the thumb touches the index finger.
+When you pause, the cursor holds steady and ignores small wobble until you clearly move. Reaching the edge of the box always takes the cursor to the screen edge, so the menu bar and the Dock are easy to hit. The cursor also slows down as your thumb approaches a fingertip, and it is locked while you pinch, so clicks land exactly where you aimed. It stays locked for a moment after release, so springing your fingers open doesn't nudge it. A real fist is never read as a click, even though the thumb touches the index finger.
 
 ### The preview window
 
 - **Header**: current state, the last action, camera frame rate and processing time.
 - **Skeleton**: fingertip rings turn green when a finger counts as extended.
 - **click / right meters**: the live thumb-to-fingertip gap. The pinch starts at the green tick and releases at the yellow tick. A grey bar means the fingertips are tucked into the palm (a fist, so it's ignored).
-- While scrolling, an arrow shows your offset from the start point; the small circle is the dead zone.
+- While scrolling, an arrow shows your offset from the start point; the small circle is the dead zone (hand wobble inside it never scrolls). The header shows the direction and speed.
 
 Keys (with the preview focused): **space** pause/resume, **m** absolute/relative pointer, **h** cheat sheet, **q** quit. `--hotkey 101` adds a global pause key (F9); this needs Input Monitoring permission.
 
@@ -68,6 +68,8 @@ Defaults live in [`axis/config/settings.json`](axis/config/settings.json). Put o
 |---|---|
 | `pointer.zone` | Region of the camera image `[x0, y0, x1, y1]` that maps to the full screen. Smaller = less arm movement, more sensitivity. |
 | `pointer.mode` | `absolute` (cursor goes where your hand is) or `relative` (trackpad-like, with acceleration). Also `--mode`. |
+| `pointer.dwell_radius_px`, `dwell_gain`, `dwell_ms` | Steady hold: once your hand rests, wobble within this radius barely moves the cursor ("steady" shows in the preview). Raise the radius if it still shakes; set `dwell_ms` to 0 to turn it off. |
+| `pointer.edge_pull` | How firmly the cursor snaps to a screen edge when your hand reaches the edge of the box (menu bar, Dock). |
 | `pointer.min_cutoff` / `beta` | Smoothing. Lower `min_cutoff` = steadier when still; higher `beta` = less lag when moving fast. |
 | `pointer.display` | `main` or `all` (span every display). |
 | `pinch.enter` / `release` | Click thresholds as a fraction of palm length; watch the **click** meter to pick values for your hand. |
@@ -76,7 +78,9 @@ Defaults live in [`axis/config/settings.json`](axis/config/settings.json). Put o
 | `pinch.travel_smoothing`, `drag_delay_ms` | Jitter filtering on pinch movement, and how long movement is ignored while the pinch closes. |
 | `pinch.hold_ms` | Set e.g. `450` to also press the button when a still pinch is held that long (off by default). |
 | `scroll.mode` | `joystick` (default) or `drag` (content follows your hand). Also `--scroll`. |
-| `scroll.deadzone`, `range`, `max_speed`, `invert` | Scroll feel. |
+| `scroll.deadzone`, `range`, `min_speed`, `max_speed`, `invert` | Scroll feel: wobble allowed before scrolling, how far to move for full speed, slowest and fastest speed (px/s), direction. |
+| `scroll.settle_ms`, `smoothing_ms` | How long the start point follows the hand while the V forms; how much hand tremor is smoothed out. |
+| `pose.scroll_ring_max` | How far the ring finger may stay up and still count as a V (raise it if scrolling keeps turning into a swipe). |
 | `actions.swipe_*` | Any shortcut: `cmd`, `ctrl`, `alt`/`opt`, `shift`, `fn` + a key (`a`–`z`, `0`–`9`, `left`, `up`, `tab`, `space`, `f1`–`f12`, `[`, `]`, ...). |
 | `engage.min_upright` | How upright your hand must be to take control. |
 

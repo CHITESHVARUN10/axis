@@ -5,7 +5,8 @@ Poses (priority order, highest first):
     fist          all four fingers curled, index tucked into the palm
     pinch         thumb tip on index tip                       (left button)
     pinch_middle  thumb tip on middle tip, index clearly apart (right click)
-    scroll        index + middle extended, ring + pinky curled ("V")
+    scroll        index + middle extended, ring + pinky down ("V"; a
+                  half-curled ring finger is fine)
     three         index + middle + ring extended, pinky curled (swipe)
     open          anything else: the pointer-moving hand
 
@@ -92,10 +93,21 @@ class PoseClassifier:
         ):
             return PINCH_MIDDLE
 
-        if index and middle and not ring and not pinky:
-            return SCROLL
-        if index and middle and ring and not pinky:
-            return THREE
+        if index and middle:
+            # V vs three fingers hinges on the ring finger, which in a casual
+            # V is often only half curled. Judge it on its raw extension with
+            # a threshold that leans toward whichever pose is already active,
+            # so moving the hand around mid-scroll cannot flip into a swipe.
+            ring_e, pinky_e = f.extension[2], f.extension[3]
+            ring_up = self.cfg.scroll_ring_max
+            if self.pose == SCROLL:
+                ring_up += 0.12
+            elif self.pose == THREE:
+                ring_up -= 0.12
+            if ring_e < ring_up and pinky_e < self.cfg.extend:
+                return SCROLL
+            if ring and not pinky:
+                return THREE
         return OPEN
 
     # --- debounced update ----------------------------------------------------

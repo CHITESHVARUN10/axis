@@ -47,10 +47,12 @@ class PointerSettings:
     mode: str = "absolute"    # "absolute" (hand position) | "relative" (trackpad)
     # Active zone in the (mirrored) camera frame, normalized [x0, y0, x1, y1].
     # The palm moving across this rectangle sweeps the whole display.
-    zone: list = field(default_factory=lambda: [0.20, 0.12, 0.80, 0.62])
+    # The top is kept low enough that fingertips stay in frame when the palm
+    # reaches it (otherwise tracking drops just short of the menu bar).
+    zone: list = field(default_factory=lambda: [0.20, 0.26, 0.80, 0.72])
     display: str = "main"     # "main" | "all"
     # One Euro filter on the target, in screen points.
-    min_cutoff: float = 1.0
+    min_cutoff: float = 0.8
     beta: float = 0.006
     d_cutoff: float = 1.0
     # High-rate driver that glides the cursor between camera frames.
@@ -62,6 +64,18 @@ class PointerSettings:
     # Absolute mode: how quickly an offset (left by precision/locks) heals,
     # in screen points of hand travel needed to fully re-align.
     converge_px: float = 220.0
+    # Hand at the zone edge: fraction of the remaining gap to the screen
+    # edge closed per frame, so the menu bar and Dock are always reachable.
+    edge_pull: float = 0.35
+    # Steady hold: after the hand rests (slower than dwell_speed pt/s for
+    # dwell_ms), wobble within dwell_radius_px moves the cursor at only
+    # dwell_gain. Moving past the radius or faster than dwell_break_speed
+    # releases it instantly. dwell_ms = 0 disables it.
+    dwell_ms: float = 160.0
+    dwell_speed: float = 110.0
+    dwell_radius_px: float = 22.0
+    dwell_gain: float = 0.12
+    dwell_break_speed: float = 500.0
     # Relative mode gain/acceleration.
     relative_gain: float = 1.6
     relative_accel: float = 1.2
@@ -74,6 +88,7 @@ class PoseSettings:
     frames: int = 3           # frames a new pose must persist
     fist_index_reach: float = 0.65
     dropout_frames: int = 3   # keep the last pose through this many missed frames
+    scroll_ring_max: float = 0.70  # V/scroll while the ring finger is below this extension
 
 
 @dataclass
@@ -94,10 +109,13 @@ class PinchSettings:
 @dataclass
 class ScrollSettings:
     mode: str = "joystick"    # "joystick" (hold offset) | "drag" (content follows hand)
-    deadzone: float = 0.12    # palm-sizes
+    deadzone: float = 0.15    # palm-sizes the hand can drift without scrolling
     range: float = 0.9        # palm-sizes beyond the deadzone to reach max speed
+    min_speed: float = 120.0  # px/s just past the deadzone (slow enough to read)
     max_speed: float = 2400.0  # px/s
     curve: float = 1.6
+    settle_ms: float = 150.0  # the start point follows the hand while the V forms
+    smoothing_ms: float = 80.0  # time constant smoothing the hand offset
     drag_gain: float = 2.2    # drag mode: scroll px per screen-mapped px
     horizontal: bool = True
     invert: bool = False

@@ -166,3 +166,52 @@ def test_driver_stop_releases_held_button(q):
     d.submit(Command("down", "left", 10, 20))
     d.stop()
     assert types(q)[-1] == "lup"
+
+
+def _wheel_px(q):
+    return sum(e["wy"] for e in q.posted if e["type"] == "scroll")
+
+
+def test_wheel_stream_is_smooth_and_matches_the_speed(q):
+    out = MacOutput(q)
+    d = CursorDriver(out, hz=0)
+    d.set_wheel(0.0, 600.0)  # 600 px/s up
+    for _ in range(120):     # 1 s of 120 Hz ticks
+        d._tick_wheel(1 / 120)
+    events = [e["wy"] for e in q.posted if e["type"] == "scroll"]
+    assert len(events) > 100                  # a steady stream, not a few big jumps
+    assert max(events) <= 6                   # ≈5 px per tick
+    assert 520 <= _wheel_px(q) <= 610         # eases in, then holds the speed
+
+
+def test_wheel_stops_when_set_to_zero_or_not_refreshed(q):
+    out = MacOutput(q)
+    d = CursorDriver(out, hz=0)
+    d.set_wheel(0.0, 600.0)
+    for _ in range(30):
+        d._tick_wheel(1 / 120)
+    d.set_wheel(0.0, 0.0)
+    for _ in range(30):
+        d._tick_wheel(1 / 120)
+    n = len(q.posted)
+    d._tick_wheel(1 / 120)
+    assert len(q.posted) == n                 # eased to a stop within 0.25 s
+
+    d.set_wheel(0.0, 600.0)
+    d._wheel_t -= 1.0                         # the camera stalled: no refresh for 1 s
+    for _ in range(30):
+        d._tick_wheel(1 / 120)
+    n = len(q.posted)
+    d._tick_wheel(1 / 120)
+    assert len(q.posted) == n
+
+
+def test_hand_lost_stops_the_wheel_at_once(q):
+    out = MacOutput(q)
+    d = CursorDriver(out, hz=0)
+    d.set_wheel(0.0, 600.0)
+    d._tick_wheel(1 / 120)
+    d.set_target(None)
+    n = len(q.posted)
+    d._tick_wheel(1 / 120)
+    assert len(q.posted) == n

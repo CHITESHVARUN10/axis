@@ -77,3 +77,68 @@ def test_one_euro_smooths_jitter_but_follows_motion():
         t += 1 / 30
         v = f(500 + 40 * i, t)
     assert v > 500 + 40 * 29 - 120  # little lag at speed
+
+
+def test_fingertips_stay_in_frame_at_the_top_of_the_zone():
+    from tests.handgen import make_hand
+
+    top = PointerSettings().zone[1]
+    hand = make_hand("open", center=(0.5, top), scale=1.15)  # a fairly close hand
+    assert hand.image[:, 1].min() > 0.0
+
+
+def _offset_then_reach_top(edge_pull):
+    p = Pointer(PointerSettings(edge_pull=edge_pull, dwell_ms=0), SCREEN)
+    y_top = p.cfg.zone[1]
+    t = settle(p, (0.5, y_top + 0.04))  # cursor just below the menu bar
+    # Pinch/click lock while the hand drifts up past the top of the zone...
+    t = settle(p, (0.5, y_top - 0.04), gain=0.0, t0=t)
+    # ...then the hand rests at the top, wanting the menu bar.
+    settle(p, (0.5, y_top - 0.04), t0=t, frames=30)
+    return p.pos[1]
+
+
+def test_top_edge_reachable_after_an_offset():
+    assert _offset_then_reach_top(0.35) < 2.0
+    assert _offset_then_reach_top(0.0) > 40.0  # what used to happen: stuck short
+
+
+def test_bottom_edge_reachable_for_the_dock():
+    p = Pointer(PointerSettings(dwell_ms=0), SCREEN)
+    t = settle(p, (0.5, 0.5))
+    t = settle(p, (0.5, 0.4), gain=0.0, t0=t)
+    settle(p, (0.5, p.cfg.zone[3] + 0.05), t0=t)
+    assert p.pos[1] >= 1078
+
+
+def _tremor_amplitude(dwell_ms):
+    import math
+    import random
+
+    random.seed(3)
+    p = Pointer(PointerSettings(dwell_ms=dwell_ms), SCREEN)
+    t = settle(p, (0.5, 0.45), frames=30)
+    xs = []
+    for i in range(90):  # 3 s of a hand held in the air: slow sway + tremor
+        t += 1 / 30
+        sway = 0.004 * math.sin(i / 9)
+        p.update((0.5 + sway + random.uniform(-0.002, 0.002), 0.45 + random.uniform(-0.002, 0.002)), t)
+        xs.append(p.pos[0])
+    return max(xs) - min(xs), p
+
+
+def test_steady_hold_damps_wobble():
+    held, p = _tremor_amplitude(160)
+    free, _ = _tremor_amplitude(0)
+    assert p.steady
+    assert held < 0.3 * free
+
+
+def test_deliberate_move_breaks_the_hold():
+    _, p = _tremor_amplitude(160)
+    t = p._prev_t
+    for i in range(1, 9):  # a normal move to the next button
+        t += 1 / 30
+        p.update((0.5 + 0.006 * i, 0.45), t)
+    assert not p.steady
+    assert p.pos[0] > 960 + 100

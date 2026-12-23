@@ -76,7 +76,7 @@ def test_engages_only_with_an_upright_hand():
 
 
 def test_absolute_engage_puts_cursor_under_the_hand():
-    r = Rig().engaged(at=(0.8, 0.62))  # bottom-right corner of the zone
+    r = Rig().engaged(at=(0.8, 0.72))  # bottom-right corner of the zone
     x, y = r.out.cursor
     assert x > 1850 and y > 1000
 
@@ -265,41 +265,97 @@ def _wheel(cmds):
     return sum(c.dy for c in cmds if c.kind == "scroll"), sum(c.dx for c in cmds if c.kind == "scroll")
 
 
+def scrolled(r, n, at=(0.5, 0.4), **kw):
+    """Wheel px over n frames: joystick speed × time plus any discrete commands."""
+    dy = dx = 0.0
+    for _ in range(n):
+        out = r.frame("scroll", at, **kw)
+        cy, cx = _wheel(out.commands)
+        dy += out.wheel[1] * DT + cy
+        dx += out.wheel[0] * DT + cx
+    return dy, dx
+
+
+def start_scroll(r, at=(0.5, 0.4)):
+    r.run(6, "scroll", at)  # past settle_ms: the start point is fixed now
+    assert r.engine.state == SCROLLING
+
+
 def test_joystick_scroll_up_and_down():
     r = Rig().engaged()
-    r.run(3, "scroll")
-    assert r.engine.state == SCROLLING
-    up, _ = _wheel(r.run(15, "scroll", at=(0.5, 0.30)))   # hand raised ≈0.6 palms
+    start_scroll(r)
+    up, _ = scrolled(r, 15, at=(0.5, 0.30))   # hand raised ≈0.6 palms
     assert up > 50
     r.run(3, "open")
-    r.run(3, "scroll")
-    down, _ = _wheel(r.run(15, "scroll", at=(0.5, 0.50)))
+    start_scroll(r)
+    down, _ = scrolled(r, 15, at=(0.5, 0.50))
     assert down < -50
+
+
+def test_scroll_stops_when_the_v_opens_or_the_hand_is_lost():
+    r = Rig().engaged()
+    start_scroll(r)
+    scrolled(r, 10, at=(0.5, 0.30))
+    assert r.out.wheel[1] > 0
+    r.frame("open", at=(0.5, 0.30))
+    assert r.out.wheel == (0.0, 0.0)
+    start_scroll(r)
+    scrolled(r, 10, at=(0.5, 0.20))
+    assert r.out.wheel[1] > 0
+    r.lost()
+    assert r.out.wheel == (0.0, 0.0)
+
+
+def test_forming_the_v_does_not_scroll():
+    """Curling ring + pinky shifts the palm; that must not count as an offset."""
+    r = Rig().engaged()
+    dy = 0.0
+    for i in range(4):  # palm drifts 0.03 while the pose settles
+        dy += scrolled(r, 1, at=(0.5, 0.4 - 0.0075 * (i + 1)))[0]
+    dy += scrolled(r, 20, at=(0.5, 0.37))[0]
+    assert r.engine.state == SCROLLING
+    assert dy == 0
 
 
 def test_scroll_deadzone_and_cursor_frozen():
     r = Rig().engaged()
     pos = r.out.cursor
-    r.run(2, "scroll")
-    dy, dx = _wheel(r.run(20, "scroll", at=(0.5, 0.405)))
+    start_scroll(r)
+    dy, dx = scrolled(r, 20, at=(0.5, 0.405))
     assert dy == 0 and dx == 0
     assert r.out.cursor == pytest.approx(pos, abs=1.0)
+
+
+def test_scroll_tremor_inside_the_deadzone_never_scrolls():
+    import random
+
+    rnd = random.Random(3)
+    r = Rig().engaged()
+    start_scroll(r)
+    total = 0.0
+    for _ in range(90):  # 3 s of a shaky V held still
+        j = (rnd.uniform(-0.012, 0.012), rnd.uniform(-0.012, 0.012))
+        dy, dx = scrolled(r, 1, at=(0.5 + j[0], 0.4 + j[1]))
+        total += abs(dy) + abs(dx)
+    assert total == 0
 
 
 def test_scroll_speed_grows_with_offset():
     def speed(offset):
         r = Rig().engaged()
-        r.run(2, "scroll")
-        dy, _ = _wheel(r.run(10, "scroll", at=(0.5, 0.4 - offset)))
-        return dy
+        start_scroll(r)
+        scrolled(r, 10, at=(0.5, 0.4 - offset))
+        return r.out.wheel[1]
 
-    assert speed(0.15) > 2 * speed(0.06) > 0
+    slow, fast = speed(0.06), speed(0.15)
+    assert slow >= Settings().scroll.min_speed  # just past the deadzone: slow but moving
+    assert fast > 3 * slow
 
 
 def test_horizontal_scroll():
     r = Rig().engaged()
-    r.run(2, "scroll")
-    dy, dx = _wheel(r.run(10, "scroll", at=(0.6, 0.4)))  # hand moves right
+    start_scroll(r)
+    dy, dx = scrolled(r, 10, at=(0.6, 0.4))  # hand moves right
     assert dx < -20 and dy == 0
 
 
@@ -319,8 +375,8 @@ def test_invert_scroll():
     s = Settings()
     s.scroll.invert = True
     r = Rig(s).engaged()
-    r.run(2, "scroll")
-    dy, _ = _wheel(r.run(10, "scroll", at=(0.5, 0.3)))
+    start_scroll(r)
+    dy, _ = scrolled(r, 10, at=(0.5, 0.3))
     assert dy < 0
 
 

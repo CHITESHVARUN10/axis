@@ -153,6 +153,12 @@ class Hud:
                 self._draw_joystick(img, f, engine, color)
 
         self._draw_header(img, out, reading, fps, proc_ms, status, color)
+        if out.state == HOVER and engine.pointer.steady:
+            _text(img, "steady", (12, 58), 0.5, (200, 200, 120))
+        if f is not None and float(f.hand.image[:, 1].min()) < 0.01:
+            msg = "Fingers cut off at the top - move the phone up or lower your hand"
+            (tw, _), _ = cv2.getTextSize(msg, FONT, 0.45, 1)
+            _text(img, msg[: max(10, int(len(msg) * (w - 20) / max(tw, 1)))], (10, h - 82), 0.45, (60, 170, 255))
         if f is not None:
             self._draw_meters(img, f, reading)
         if self.show_help:

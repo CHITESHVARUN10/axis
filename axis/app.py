@@ -217,6 +217,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             out = engine.update(frame.t, f, reading)
             if driver is not None:
                 driver.set_target(out.cursor)
+                driver.set_wheel(*out.wheel)
                 for c in out.commands:
                     driver.submit(c)
             elapsed = (time.perf_counter() - t0) * 1000.0

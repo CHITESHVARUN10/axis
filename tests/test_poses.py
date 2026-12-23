@@ -122,3 +122,27 @@ def test_long_dropout_resets():
     for _ in range(4):
         r = c.update(None)
     assert r.pose == "none"
+
+
+def test_loose_v_with_half_curled_ring_is_scroll_not_swipe():
+    """Coming from an open hand, a V whose ring finger only half curls must
+    not read as three fingers (which fires a swipe shortcut)."""
+    c = PoseClassifier()
+    settle(c, features("open"))
+    loose = features("v", curls=dict(ring=0.65))
+    assert 0.40 < loose.extension[2] < 0.55  # ring in the per-finger dead band
+    assert settle(c, loose).pose == SCROLL
+
+
+def test_scroll_survives_the_ring_finger_creeping_up():
+    c = PoseClassifier()
+    settle(c, features("v"))
+    creeping = features("v", curls=dict(ring=0.5))  # ring extension ≈ 0.76
+    assert settle(c, creeping).pose == SCROLL
+    assert settle(c, features("three")).pose == THREE  # a real third finger still swipes
+
+
+def test_three_survives_the_ring_finger_drooping():
+    c = PoseClassifier()
+    settle(c, features("three"))
+    assert settle(c, features("v", curls=dict(ring=0.6))).pose == THREE  # ring ≈ 0.61

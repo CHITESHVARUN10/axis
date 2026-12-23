@@ -10,8 +10,9 @@ Gestures
                      pinch + move a few cm = press and drag (jitter and
                      the opening of a pinch never count as movement)
     pinch (middle)   right click
-    V (two fingers)  scroll ("joystick": offset from where the V started
-                     sets direction and speed; "drag": content follows hand)
+    V (two fingers)  scroll ("joystick": offset from where the V settled
+                     sets direction and speed, posted as a smooth 120 Hz
+                     wheel stream; "drag": content follows the hand)
     three fingers    swipe left/right/up/down → configurable shortcut
     fist             freeze the pointer (relative mode: clutch)
 
@@ -65,15 +66,20 @@ class Output:
     cursor: Optional[Tuple[float, float]]  # None → leave the cursor alone
     commands: List[Command] = field(default_factory=list)
     gain: float = 1.0
-    scroll_velocity: Tuple[float, float] = (0.0, 0.0)
+    scroll_velocity: Tuple[float, float] = (0.0, 0.0)  # hand-space px/s (+y = down)
+    # Joystick scrolling: wheel speed in px/s (dx + = left, dy + = up) that the
+    # cursor driver posts continuously until the next frame updates it.
+    wheel: Tuple[float, float] = (0.0, 0.0)
 
 
-def _speed_curve(v: float, deadzone: float, rng: float, max_speed: float, curve: float) -> float:
+def _speed_curve(
+    v: float, deadzone: float, rng: float, max_speed: float, curve: float, min_speed: float = 0.0
+) -> float:
     a = abs(v) - deadzone
     if a <= 0:
         return 0.0
     u = min(a / max(rng, 1e-6), 1.0)
-    return math.copysign(max_speed * (u ** curve), v)
+    return math.copysign(min_speed + (max_speed - min_speed) * (u ** curve), v)
 
 
 class Engine:
@@ -107,6 +113,9 @@ class Engine:
         self._scroll_t = 0.0
         self._scroll_prev: Optional[Tuple[float, float]] = None
         self._scroll_v = (0.0, 0.0)
+        self._scroll_t0 = 0.0
+        self._scroll_off = np.zeros(2)
+        self._wheel = (0.0, 0.0)
         self._swipe_hist: deque = deque()
         self._swipe_fired = False
         self.last_action = ""
@@ -258,7 +267,9 @@ class Engine:
         self._step(t, f, reading.pose, cmds)
         gain = self._gain(t, f)
         self.pointer.update(f.palm_xy, t, gain)
-        return Output(self.state, self.pointer.pos, cmds, gain, self._scroll_v)
+        if self.state != SCROLLING:
+            self._scroll_v = self._wheel = (0.0, 0.0)
+        return Output(self.state, self.pointer.pos, cmds, gain, self._scroll_v, self._wheel)
 
     # --- state machine ------------------------------------------------------
 
@@ -306,7 +317,7 @@ class Engine:
             if pose == SCROLL:
                 self._scroll(t, f, cmds)
                 return
-            self._scroll_v = (0.0, 0.0)
+            self._scroll_v = self._wheel = (0.0, 0.0)
             self._release_until = t + 0.12
             self.state = HOVER
         elif s == SWIPE:
@@ -331,9 +342,10 @@ class Engine:
         elif pose == SCROLL:
             self.state = SCROLLING
             self._set_anchor(f)
-            self._scroll_t = t
+            self._scroll_t = self._scroll_t0 = t
             self._scroll_prev = None
-            self._scroll_v = (0.0, 0.0)
+            self._scroll_off = np.zeros(2)
+            self._scroll_v = self._wheel = (0.0, 0.0)
         elif pose == THREE:
             self.state = SWIPE
             self._swipe_hist.clear()
@@ -362,11 +374,20 @@ class Engine:
                 wx = 0.0
             self._scroll_v = (wx / max(dt, 1e-3), wy / max(dt, 1e-3))
         else:
-            d = self._travel(f)
-            vy = _speed_curve(float(d[1]), sc.deadzone, sc.range, sc.max_speed, sc.curve)
-            vx = 0.0
-            if sc.horizontal:
-                vx = _speed_curve(float(d[0]), sc.deadzone, sc.range, sc.max_speed, sc.curve)
+            if t - self._scroll_t0 < sc.settle_ms / 1000.0:
+                # Curling ring + pinky into the V shifts the palm; let the start
+                # point follow until the pose has settled so that does not scroll.
+                self._set_anchor(f)
+                self._scroll_off = np.zeros(2)
+                return
+            # Smooth the offset so hand tremor neither scrolls nor jitters speed.
+            tau = sc.smoothing_ms / 1000.0
+            a = 1.0 - math.exp(-dt / tau) if tau > 0 else 1.0
+            self._scroll_off += a * (self._travel(f) - self._scroll_off)
+            d = self._scroll_off
+            curve = (sc.deadzone, sc.range, sc.max_speed, sc.curve, sc.min_speed)
+            vy = _speed_curve(float(d[1]), *curve)
+            vx = _speed_curve(float(d[0]), *curve) if sc.horizontal else 0.0
             # Keep to one axis unless the hand is clearly diagonal.
             if abs(vx) < 0.5 * abs(vy):
                 vx = 0.0
@@ -374,8 +395,10 @@ class Engine:
                 vy = 0.0
             self._scroll_v = (vx, vy)
             # Hand above the anchor → scroll up (wheel +); right → reveal right (wheel −).
-            wy = -vy * dt * sign
-            wx = -vx * dt * sign
+            self._wheel = (-vx * sign, -vy * sign)
+            if vx or vy:
+                self.last_action = "Scroll"
+            return
         if abs(wx) + abs(wy) > 0.0:
             cmds.append(Command("scroll", dx=wx, dy=wy, label="Scroll"))
             self.last_action = "Scroll"

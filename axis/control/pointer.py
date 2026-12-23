@@ -55,6 +55,10 @@ class Pointer:
         self.target: Optional[Tuple[float, float]] = None  # filtered hand target
         self._prev: Optional[Tuple[float, float]] = None
         self._prev_t: Optional[float] = None
+        # Steady hold: set while the hand rests; the cursor ignores wobble
+        # inside ``dwell_radius_px`` of this point until a deliberate move.
+        self._hold: Optional[Tuple[float, float]] = None
+        self._still_s = 0.0
 
     @property
     def absolute(self) -> bool:
@@ -71,12 +75,65 @@ class Pointer:
         v = (ny - y0) / max(y1 - y0, 1e-6)
         return self.bounds.x + u * self.bounds.w, self.bounds.y + v * self.bounds.h
 
+    @property
+    def steady(self) -> bool:
+        """True while the steady hold is damping hand wobble."""
+        return self._hold is not None
+
     def reset(self) -> None:
         """Forget motion history (hand lost). Keeps the cursor where it is."""
         self._filter.reset()
         self._prev = None
         self._prev_t = None
         self.target = None
+        self._hold = None
+        self._still_s = 0.0
+
+    def _steady_gain(self, tx: float, ty: float, speed: float, dt: float) -> float:
+        """Damp hand wobble once the hand has come to rest.
+
+        A hand held in the air never stops: it sways a few points and
+        trembles. After the target has been slow for ``dwell_ms`` the
+        current spot becomes a hold point; inside ``dwell_radius_px`` the
+        cursor moves at only ``dwell_gain`` of the hand. Leaving the radius
+        or moving fast releases the hold at once, so real moves stay
+        responsive. Small precise nudges still work, just slower.
+        """
+        c = self.cfg
+        if c.dwell_ms <= 0 or c.dwell_radius_px <= 0:
+            return 1.0
+        if self._hold is not None:
+            far = math.hypot(tx - self._hold[0], ty - self._hold[1]) > c.dwell_radius_px
+            if far or speed > c.dwell_break_speed:
+                self._hold = None
+                self._still_s = 0.0
+                return 1.0
+            return c.dwell_gain
+        if speed < c.dwell_speed:
+            self._still_s += dt
+            if self._still_s >= c.dwell_ms / 1000.0:
+                self._hold = (tx, ty)
+                return c.dwell_gain
+        else:
+            self._still_s = 0.0
+        return 1.0
+
+    def _heal_edges(self, tx: float, ty: float) -> None:
+        """Hand at the zone edge → cursor reaches the screen edge.
+
+        Offsets left by click locks normally heal as the hand moves; at an
+        edge the target stops moving, so they would never heal and the
+        cursor would stall short of the menu bar or the Dock.
+        """
+        b, k, m = self.bounds, self.cfg.edge_pull, 6.0
+        if tx <= b.x + m:
+            self.x += (b.x - self.x) * k
+        elif tx >= b.x + b.w - 1 - m:
+            self.x += (b.x + b.w - 1 - self.x) * k
+        if ty <= b.y + m:
+            self.y += (b.y - self.y) * k
+        elif ty >= b.y + b.h - 1 - m:
+            self.y += (b.y + b.h - 1 - self.y) * k
 
     def place(self, x: float, y: float) -> None:
         self.x, self.y = self.bounds.clamp(x, y)
@@ -96,10 +153,14 @@ class Pointer:
         dt = max(t - (self._prev_t or t), 1e-3)
         self._prev, self._prev_t = (tx, ty), t
         gain = min(max(gain, 0.0), 1.0)
+        moved = math.hypot(dx, dy)
+        if gain > 0.0:
+            gain *= self._steady_gain(tx, ty, moved / dt, dt)
+        else:
+            self._hold, self._still_s = None, 0.0
         if self.absolute:
             self.x += dx * gain
             self.y += dy * gain
-            moved = math.hypot(dx, dy)
             # Heal the offset while the hand moves; fade it out under
             # precision slowdown so aiming stays slow.
             strength = min(max((gain - 0.5) * 2.0, 0.0), 1.0)
@@ -107,6 +168,8 @@ class Pointer:
                 k = min(1.0, moved / self.cfg.converge_px) * strength
                 self.x += (tx - self.x) * k
                 self.y += (ty - self.y) * k
+            if gain > 0.0:
+                self._heal_edges(tx, ty)
         else:
             speed = math.hypot(dx, dy) / dt  # pt/s
             accel = 1.0 + self.cfg.relative_accel * min(speed / 1500.0, 2.0)
