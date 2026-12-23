@@ -2,6 +2,8 @@
 
 Control your Mac with hand gestures. A camera (an iPhone via Continuity Camera works best) watches your hand; Axis moves the real macOS cursor, clicks, drags, scrolls and fires shortcuts. Everything runs on-device; no frames leave your Mac.
 
+Website: https://chiteshvarun10.github.io/axis/
+
 ## Setup
 
 ```bash

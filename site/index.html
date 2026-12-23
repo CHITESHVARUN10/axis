@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axis: control your Mac with your hand</title>
+<meta name="description" content="Axis watches your hand through your iPhone camera and moves the real macOS cursor. Point to move, pinch to click, make a V to scroll.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Axis: control your Mac with your hand">
+<meta property="og:description" content="Point to move, pinch to click, make a V to scroll. Axis turns your iPhone camera into a hand-tracking mouse for macOS.">
+<meta property="og:url" content="https://chiteshvarun10.github.io/axis/">
+<meta name="twitter:card" content="summary">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --fog: #E4E7EC;
+  --paper: #F7F8FA;
+  --desk: #CDD3DE;
+  --ink: #1B2040;
+  --blue: #2E3BFF;
+  --contact: #FFC21A;
+  --slate: #555B70;
+  --line: #C4C9D4;
+  --pad: clamp(20px, 5vw, 72px);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--fog);
+  color: var(--ink);
+  font-family: "Archivo", system-ui, sans-serif;
+  font-size: 1.125rem;
+  line-height: 1.55;
+  font-stretch: 100%;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: 6px; }
+p { max-width: 60ch; }
+
+/* ---------- the hand layer (one hand, travels between slots) ---------- */
+.hand-layer { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; overflow: visible; }
+.hand-layer .palm { fill: rgba(46, 59, 255, 0.09); }
+.hand-layer .bone { stroke: var(--blue); stroke-linecap: round; }
+.hand-layer .joint { fill: var(--paper); stroke: var(--blue); }
+.hand-layer .tip { fill: var(--blue); }
+.hand-layer .ripple { fill: none; stroke: var(--contact); }
+.hand-layer .contact { fill: var(--contact); }
+.hand-layer .anchor { fill: none; stroke: var(--ink); stroke-dasharray: 3 4; opacity: 0.55; }
+.hand-layer .arrow { stroke: var(--ink); stroke-linecap: round; }
+
+/* ---------- hero ---------- */
+.hero {
+  min-height: 100svh;
+  padding: 26px var(--pad) 48px;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  position: relative;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.top { display: flex; align-items: center; justify-content: space-between; gap: 24px; position: relative; z-index: 6; }
+.mark { font-weight: 800; font-stretch: 125%; font-size: 1.35rem; letter-spacing: -0.02em; text-decoration: none; }
+.top ul { list-style: none; display: flex; gap: clamp(16px, 3vw, 36px); font-size: 1rem; }
+.top a { text-decoration: none; }
+.top ul a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; gap: 2vw; }
+.hero-copy { padding-top: 4vh; }
+h1 {
+  font-weight: 800;
+  font-size: clamp(3.1rem, 8.4vw, 8.6rem);
+  line-height: 0.9;
+  letter-spacing: -0.035em;
+  font-stretch: 116%;
+  margin-bottom: 0.32em;
+}
+h1 .line { display: block; white-space: nowrap; }
+.lede { font-size: clamp(1.15rem, 1.5vw, 1.35rem); line-height: 1.5; max-width: 34ch; color: var(--ink); }
+.ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 10px;
+  font: inherit; font-weight: 650; font-size: 1.05rem;
+  padding: 14px 24px; border-radius: 999px; text-decoration: none;
+  border: 2px solid var(--ink); cursor: pointer;
+  transition: background-color .18s, color .18s, transform .18s;
+}
+.btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+.btn.primary:hover { background: var(--ink); border-color: var(--ink); }
+.btn.ghost { background: transparent; color: var(--ink); }
+.btn.ghost:hover { background: var(--ink); color: var(--fog); }
+.btn:active { transform: scale(0.97); }
+.btn svg { width: 20px; height: 20px; flex: none; }
+.hint { margin-top: 28px; font-size: 0.95rem; color: var(--slate); }
+.hand-slot { position: relative; height: min(72vh, 640px); }
+
+/* ---------- gesture theatre ---------- */
+.theatre { padding: 0 var(--pad); }
+.intro { padding: 16vh 0 6vh; max-width: 900px; }
+h2 {
+  font-weight: 800;
+  font-size: clamp(2.3rem, 5.4vw, 4.6rem);
+  line-height: 0.98;
+  letter-spacing: -0.03em;
+  font-stretch: 108%;
+  margin-bottom: 0.45em;
+}
+.intro p, .section-lede { font-size: clamp(1.1rem, 1.4vw, 1.3rem); color: var(--slate); max-width: 50ch; }
+.theatre-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 6vw; }
+.stage-col { position: relative; }
+.stage { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 8vh 0 3vh; }
+
+.screen {
+  position: relative; width: 100%; aspect-ratio: 16 / 10.4;
+  background: var(--desk); border-radius: 16px; overflow: hidden;
+  box-shadow: 0 0 0 1px var(--line), 0 40px 80px -40px rgba(27, 32, 64, 0.45);
+  font-size: clamp(9px, 0.95vw, 14px); line-height: 1.35;
+}
+.menubar { height: 6%; display: flex; align-items: center; gap: 1.6em; padding: 0 1.4em; background: rgba(247, 248, 250, 0.72); font-size: 0.92em; }
+.menubar b { font-weight: 700; }
+.menubar .clock { margin-left: auto; }
+.win {
+  position: absolute; left: 5%; top: 11%; width: 66%; height: 72%;
+  background: var(--paper); border-radius: 10px; overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(27, 32, 64, 0.12), 0 18px 40px -18px rgba(27, 32, 64, 0.35);
+  display: flex; flex-direction: column;
+}
+.titlebar { flex: none; height: 13%; display: flex; align-items: center; gap: 0.5em; padding: 0 1em; border-bottom: 1px solid #E2E5EB; }
+.titlebar i { width: 0.85em; height: 0.85em; border-radius: 50%; background: #C9CDD6; }
+.wtitle { margin-left: 0.8em; font-weight: 650; }
+.share {
+  margin-left: auto; padding: 0.3em 1em; border-radius: 6px;
+  background: var(--ink); color: #fff; font-weight: 600;
+  transition: background-color .2s;
+}
+.share.done { background: var(--blue); }
+.viewport { position: relative; flex: 1; overflow: hidden; }
+.pages { display: flex; width: 200%; height: 100%; transition: transform .55s cubic-bezier(.2, .8, .2, 1); }
+.page { width: 50%; height: 100%; overflow: hidden; }
+.list { list-style: none; will-change: transform; }
+.list li { display: flex; justify-content: space-between; gap: 1em; padding: 0.62em 1.2em; border-bottom: 1px solid #E8EAEF; }
+.list li span { color: #7A8093; white-space: nowrap; }
+.list li.hot { background: #E7E9FF; }
+.article { padding: 1.2em 1.6em; }
+.article h4 { font-size: 1.5em; line-height: 1.1; margin-bottom: 0.6em; font-stretch: 105%; }
+.article p { margin-bottom: 0.8em; color: #3B4058; }
+.ctx {
+  position: absolute; min-width: 13em; padding: 0.35em; border-radius: 8px;
+  background: rgba(250, 251, 253, 0.97); box-shadow: 0 0 0 1px rgba(27, 32, 64, 0.14), 0 14px 30px -12px rgba(27, 32, 64, 0.45);
+  opacity: 0; transform: scale(0.96); transform-origin: top left; transition: opacity .12s, transform .12s; z-index: 2;
+}
+.ctx.open { opacity: 1; transform: none; }
+.ctx div { padding: 0.3em 0.8em; border-radius: 5px; }
+.ctx div.hl { background: var(--blue); color: #fff; }
+.ctx hr { border: 0; border-top: 1px solid #E2E5EB; margin: 0.3em 0.4em; }
+.side {
+  position: absolute; right: 4%; top: 11%; width: 23%; height: 72%;
+  background: rgba(247, 248, 250, 0.6); border-radius: 10px; padding: 1em;
+  display: flex; flex-direction: column; gap: 0.7em;
+}
+.side b { font-weight: 650; }
+.side i { display: block; height: 0.6em; border-radius: 3px; background: #D9DDE6; }
+.side i:nth-child(3n) { width: 70%; }
+.dock { position: absolute; left: 50%; bottom: 2.2%; transform: translateX(-50%); display: flex; gap: 0.55em; padding: 0.45em; border-radius: 12px; background: rgba(247, 248, 250, 0.6); }
+.dock i { width: 2.3em; height: 2.3em; border-radius: 0.6em; background: #AEB6C6; }
+.dock i:nth-child(2) { background: #8F99AE; }
+.dock i:nth-child(4) { background: #9AA6BE; }
+.toast {
+  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%) scale(0.9);
+  padding: 0.5em 1.2em; border-radius: 999px; background: var(--ink); color: #fff; font-weight: 650; font-size: 1.15em;
+  opacity: 0; transition: opacity .18s, transform .18s; z-index: 3;
+}
+.toast.on { opacity: 1; transform: translate(-50%, -50%); }
+.cursor { position: absolute; left: 0; top: 0; width: 1.9em; height: 1.9em; z-index: 4; will-change: transform; }
+.cursor path { fill: #111; stroke: #fff; stroke-width: 1.4; stroke-linejoin: round; }
+.click-ring { position: absolute; left: 0; top: 0; width: 3.4em; height: 3.4em; margin: -1.7em 0 0 -1.7em; border-radius: 50%; border: 3px solid var(--contact); opacity: 0; z-index: 3; }
+.lock {
+  position: absolute; left: 0; top: 0; width: 3.6em; height: 3.6em; margin: -1.4em 0 0 -1.4em; border-radius: 50%;
+  border: 2px dashed var(--ink); opacity: 0; transition: opacity .2s; z-index: 3;
+}
+.lock.on { opacity: 0.7; }
+.below { flex: 1; display: flex; align-items: center; gap: 4%; min-height: 0; }
+.status { font-size: 1.05rem; color: var(--slate); min-height: 1.6em; max-width: 30ch; }
+.status b { color: var(--ink); font-weight: 650; }
+.stage .hand-slot { flex: 0 0 40%; align-self: stretch; height: auto; margin-top: -4%; }
+
+.steps { padding: 32vh 0 30vh; }
+.step { min-height: 78vh; display: flex; flex-direction: column; justify-content: center; transition: opacity .35s; }
+.js .step:not(.is-active) { opacity: 0.32; }
+h3 {
+  font-weight: 750; font-size: clamp(1.7rem, 2.8vw, 2.6rem); line-height: 1.04;
+  letter-spacing: -0.02em; font-stretch: 104%; margin-bottom: 0.5em; max-width: 16ch;
+}
+.step p { color: var(--slate); max-width: 40ch; }
+.step dl { margin-top: 1.2em; display: grid; grid-template-columns: auto 1fr; gap: 0.35em 1.2em; font-size: 1rem; max-width: 40ch; }
+.step dt { font-weight: 650; }
+.step dd { color: var(--slate); }
+
+/* ---------- steady ---------- */
+.steady { padding: 18vh var(--pad) 10vh; position: relative; z-index: 6; background: var(--fog); }
+.steady-head { max-width: 900px; }
+.trace-wrap { margin-top: 7vh; background: var(--paper); border-radius: 16px; box-shadow: 0 0 0 1px var(--line); padding: 20px 22px 16px; }
+#trace { display: block; width: 100%; height: clamp(240px, 42vh, 460px); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 28px; font-size: 0.95rem; color: var(--slate); margin-top: 10px; }
+.legend span { display: inline-flex; align-items: center; gap: 10px; }
+.legend i { display: inline-block; width: 28px; height: 0; border-top: 2px solid #9AA0B2; }
+.legend i.cur { border-top: 3px solid var(--blue); }
+.legend i.btnkey { width: 18px; height: 12px; border: 1.5px solid var(--ink); border-radius: 3px; opacity: .5; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 6vw; margin-top: 9vh; }
+.fact { border-top: 1px solid var(--line); padding: 26px 0 44px; }
+.fact h3 { font-size: clamp(1.35rem, 2vw, 1.75rem); margin-bottom: 0.4em; max-width: none; }
+.fact p { color: var(--slate); max-width: 46ch; }
+
+/* ---------- setup ---------- */
+.setup { padding: 14vh var(--pad); position: relative; z-index: 6; background: var(--fog); }
+.setup ol { list-style: none; margin-top: 7vh; counter-reset: s; display: grid; gap: 0; }
+.setup li { counter-increment: s; display: grid; grid-template-columns: clamp(64px, 9vw, 140px) minmax(0, 1fr); gap: 0 3vw; padding: 34px 0 42px; border-top: 1px solid var(--line); }
+.setup li::before {
+  content: counter(s); font-weight: 250; font-stretch: 62%; font-size: clamp(4rem, 8vw, 7.5rem);
+  line-height: 0.8; color: var(--blue); letter-spacing: -0.04em;
+}
+.setup h3 { font-size: clamp(1.45rem, 2.3vw, 2rem); max-width: 26ch; }
+.setup li p { color: var(--slate); }
+.code {
+  position: relative; margin-top: 18px; max-width: 680px;
+  background: var(--ink); color: #E6E9FF; border-radius: 12px; padding: 20px 22px;
+}
+.code pre { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.92rem; line-height: 1.7; overflow-x: auto; }
+.copy {
+  position: absolute; top: 12px; right: 12px; font: inherit; font-size: 0.9rem; font-weight: 600;
+  color: var(--ink); background: var(--fog); border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer;
+}
+.copy:hover { background: #fff; }
+.keys { margin-top: 16px; color: var(--slate); }
+kbd { font: inherit; font-weight: 650; color: var(--ink); padding: 1px 8px; border-radius: 6px; background: var(--paper); box-shadow: 0 0 0 1px var(--line); }
+
+/* ---------- closing ---------- */
+.closing { padding: 16vh var(--pad) 8vh; position: relative; z-index: 6; background: var(--ink); color: var(--fog); }
+.closing h2 { font-size: clamp(2.8rem, 8vw, 7.4rem); font-stretch: 120%; max-width: 12ch; }
+.closing .btn.primary:hover { background: var(--fog); border-color: var(--fog); color: var(--ink); }
+.closing p { color: #B9BED3; margin-top: 14vh; font-size: 0.98rem; }
+
+/* ---------- small screens ---------- */
+@media (max-width: 860px) {
+  .hero-grid { grid-template-columns: 1fr; }
+  .hero-copy { padding-top: 6vh; }
+  .hero .hand-slot { height: 42vh; order: -1; margin-top: 2vh; }
+  h1 { font-size: clamp(2.6rem, 11.5vw, 5rem); }
+  .top ul li:not(:last-child) { display: none; }
+  .theatre-grid { grid-template-columns: 1fr; gap: 0; }
+  .stage-col { display: contents; }  /* lets the stage stick across the whole step list */
+  .stage { top: 0; height: auto; padding: 12px 0 8px; z-index: 2; background: var(--fog); }
+  .below { flex: none; height: 20vh; }
+  .status { font-size: 0.95rem; }
+  .steps { padding: 6vh 0 30vh; }
+  .step { min-height: 70vh; justify-content: flex-start; padding-top: 4vh; }
+  .side { display: none; }
+  .win { width: 86%; }
+  .facts { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .pages, .ctx, .toast, .step, .lock { transition: none; }
+}
+</style>
+</head>
+<body>
+<svg class="hand-layer" id="hand" aria-hidden="true"></svg>
+
+<header class="hero" id="top">
+  <nav class="top" aria-label="Main">
+    <a class="mark" href="#top">Axis</a>
+    <ul>
+      <li><a href="#gestures">Gestures</a></li>
+      <li><a href="#steady">How it feels</a></li>
+      <li><a href="#setup">Setup</a></li>
+      <li><a href="https://github.com/CHITESHVARUN10/axis">GitHub</a></li>
+    </ul>
+  </nav>
+  <div class="hero-grid">
+    <div class="hero-copy">
+      <h1 id="headline" aria-label="Your hand is the mouse."><span class="line" aria-hidden="true">Your hand</span><span class="line" aria-hidden="true">is the mouse.</span></h1>
+      <p class="lede">Axis watches your hand through your iPhone camera and moves the real macOS cursor. Point to move, pinch to click, make a V to scroll.</p>
+      <div class="ctas">
+        <a class="btn primary" href="https://github.com/CHITESHVARUN10/axis">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.82 1.19 3.08 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+          Get Axis on GitHub
+        </a>
+        <a class="btn ghost" href="#gestures">See the gestures</a>
+      </div>
+      <p class="hint">Press and hold anywhere on this screen to make the hand pinch.</p>
+    </div>
+    <div class="hand-slot" id="slot-hero"></div>
+  </div>
+</header>
+
+<main>
+<section class="theatre" id="gestures" aria-labelledby="gestures-title">
+  <div class="intro">
+    <h2 id="gestures-title">Six gestures. That is all there is to learn.</h2>
+    <p>Raise your hand, palm to the camera, and you are in control. Lower it and the cursor is yours again, so you can type without anything moving.</p>
+  </div>
+  <div class="theatre-grid">
+    <div class="stage-col">
+      <div class="stage">
+        <div class="screen" id="screen" aria-hidden="true">
+          <div class="menubar"><b>Reader</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span class="clock">9:41</span></div>
+          <div class="win">
+            <div class="titlebar"><i></i><i></i><i></i><span class="wtitle">Reading list</span><span class="share" id="share">Share</span></div>
+            <div class="viewport" id="viewport">
+              <div class="pages" id="pages">
+                <div class="page">
+                  <ul class="list" id="list">
+                    <li><strong>Notes on Fitts's law</strong><span>6 min</span></li>
+                    <li><strong>Why menus live at the edge</strong><span>4 min</span></li>
+                    <li><strong>Designing for imprecise input</strong><span>9 min</span></li>
+                    <li><strong>A short history of the mouse</strong><span>12 min</span></li>
+                    <li><strong>How Continuity Camera works</strong><span>5 min</span></li>
+                    <li><strong>Hand tremor, measured</strong><span>7 min</span></li>
+                    <li><strong>The One Euro filter, gently</strong><span>8 min</span></li>
+                    <li><strong>Latency you can feel</strong><span>6 min</span></li>
+                    <li><strong>Gorilla arm and how to avoid it</strong><span>5 min</span></li>
+                    <li><strong>Reading on a big display</strong><span>4 min</span></li>
+                    <li><strong>Click, drag, and the space between</strong><span>10 min</span></li>
+                    <li><strong>Building for the menu bar</strong><span>7 min</span></li>
+                    <li><strong>What a camera sees in dim light</strong><span>6 min</span></li>
+                    <li><strong>Gestures people actually remember</strong><span>8 min</span></li>
+                    <li><strong>Scrolling, from wheels to glass</strong><span>9 min</span></li>
+                    <li><strong>Pointing without touching</strong><span>5 min</span></li>
+                    <li><strong>Why the Dock hides</strong><span>3 min</span></li>
+                    <li><strong>Precision near the target</strong><span>6 min</span></li>
+                    <li><strong>On resting your arm</strong><span>4 min</span></li>
+                    <li><strong>Every pixel, 120 times a second</strong><span>7 min</span></li>
+                  </ul>
+                </div>
+                <div class="page">
+                  <div class="article">
+                    <h4>Notes on Fitts's law</h4>
+                    <p>The time it takes to hit a target depends on how far away it is and how big it is. Small, distant targets are slow; large, close ones are fast.</p>
+                    <p>Screen edges are special. The pointer stops there, so a target on the edge is effectively infinitely deep. That is why the menu bar sits at the very top.</p>
+                    <p>A hand in the air has no edge to stop against, so the software has to provide one.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="ctx" id="ctx"><div>Open</div><div>Open in new window</div><div class="hl">Copy link</div><hr><div>Remove from list</div></div>
+          </div>
+          <div class="side"><b>Up next</b><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="dock"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="toast" id="toast"></div>
+          <div class="click-ring" id="ring"></div>
+          <div class="lock" id="lock"></div>
+          <svg class="cursor" id="cursor" viewBox="0 0 24 24"><path d="M5 2.5v16.8l4.1-3.9 2.9 6.6 2.7-1.2-2.9-6.5h5.7z"/></svg>
+        </div>
+        <div class="below">
+          <div class="hand-slot" id="slot-stage"></div>
+          <p class="status" id="status" aria-hidden="true"></p>
+        </div>
+      </div>
+    </div>
+
+    <div class="steps">
+      <article class="step" data-step="open">
+        <h3>An open hand moves the cursor.</h3>
+        <p>The cursor follows your palm across the whole screen. Hold still over a button and the cursor holds still too, even though your hand never quite does.</p>
+      </article>
+      <article class="step" data-step="pinch">
+        <h3>Pinch to click.</h3>
+        <p>Touch your thumb to your index finger. The cursor locks while you pinch, so the click lands where you aimed.</p>
+        <dl>
+          <dt>One pinch</dt><dd>Click</dd>
+          <dt>Two pinches</dt><dd>Double-click</dd>
+          <dt>Pinch and move</dt><dd>Drag, then open to drop</dd>
+        </dl>
+      </article>
+      <article class="step" data-step="pinch_middle">
+        <h3>Thumb to middle finger for a right click.</h3>
+        <p>Keep your index finger clear and touch your middle fingertip. The menu opens right under the cursor.</p>
+      </article>
+      <article class="step" data-step="v">
+        <h3>Make a V to scroll.</h3>
+        <p>Hold two fingers up and keep still for a moment; that spot becomes the start point. Move up to scroll up, down to scroll down. The further you move, the faster it goes. Come back to stop.</p>
+      </article>
+      <article class="step" data-step="three">
+        <h3>Flick three fingers to go back and forward.</h3>
+        <p>Each flick sends a keyboard shortcut, and you can change any of them.</p>
+        <dl>
+          <dt>Right</dt><dd>Back</dd>
+          <dt>Left</dt><dd>Forward</dd>
+          <dt>Up</dt><dd>Mission Control</dd>
+          <dt>Down</dt><dd>App windows</dd>
+        </dl>
+      </article>
+      <article class="step" data-step="fist">
+        <h3>Make a fist to freeze.</h3>
+        <p>The cursor stays exactly where it is while your hand moves. Use it to rest your arm or reposition without losing your place.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="steady" id="steady" aria-labelledby="steady-title">
+  <div class="steady-head">
+    <h2 id="steady-title">Made for a hand held in the air.</h2>
+    <p class="section-lede">Nobody's hand is still in mid-air. Axis is tuned around that, so the cursor goes where you mean, not where you wobble.</p>
+  </div>
+  <div class="trace-wrap">
+    <canvas id="trace" aria-label="A shaky grey line, the hand, and a smooth blue line, the cursor, which settles inside each button." role="img"></canvas>
+    <div class="legend" aria-hidden="true"><span><i></i>Your hand</span><span><i class="cur"></i>The cursor</span><span><i class="btnkey"></i>Buttons it lands on</span></div>
+  </div>
+  <div class="facts">
+    <div class="fact">
+      <h3>Clicks stay clicks.</h3>
+      <p>Small drift while you pinch never turns into a drag. In tests with hands shaking by up to 38 pixels, every pinch still landed as a click.</p>
+    </div>
+    <div class="fact">
+      <h3>The cursor settles when you rest.</h3>
+      <p>Pause over a button and Axis damps the wobble until you clearly move again.</p>
+    </div>
+    <div class="fact">
+      <h3>Edges are easy to reach.</h3>
+      <p>Reach the edge of the tracking area and the cursor goes all the way to the menu bar or the Dock.</p>
+    </div>
+    <div class="fact">
+      <h3>Fast enough to feel direct.</h3>
+      <p>Hand tracking takes about 4 ms a frame on an M4 Mac, and the cursor is updated 120 times a second, so it glides between camera frames.</p>
+    </div>
+  </div>
+</section>
+
+<section class="setup" id="setup" aria-labelledby="setup-title">
+  <h2 id="setup-title">Set up in a few minutes.</h2>
+  <p class="section-lede">You need a Mac and Python 3.11. An iPhone gives the clearest view of your fingers, and any webcam works too.</p>
+  <ol>
+    <li>
+      <div>
+        <h3>Put your iPhone near the top of your screen, facing you.</h3>
+        <p>Landscape, with your raised hand 40 to 100 cm away. Continuity Camera connects it and Axis picks it automatically.</p>
+      </div>
+    </li>
+    <li>
+      <div>
+        <h3>Install and run Axis.</h3>
+        <div class="code">
+          <button class="copy" type="button" id="copy">Copy</button>
+<pre id="cmds"><code>git clone https://github.com/CHITESHVARUN10/axis.git
+cd axis
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python main.py</code></pre>
+        </div>
+      </div>
+    </li>
+    <li>
+      <div>
+        <h3>Allow Camera and Accessibility, then raise your hand.</h3>
+        <p>macOS asks for both the first time. Camera video is processed on your Mac and never uploaded.</p>
+        <p class="keys">In the preview window: <kbd>space</kbd> pauses, <kbd>h</kbd> shows the gestures, <kbd>q</kbd> quits.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+</main>
+
+<footer class="closing">
+  <h2>Try it with your own hand.</h2>
+  <a class="btn primary" href="https://github.com/CHITESHVARUN10/axis">Get Axis on GitHub</a>
+  <p>Axis is open source under the MIT license.</p>
+</footer>
+
+<script>
+(() => {
+  document.documentElement.classList.add('js');
+  const POSES = {"open":[[-0.045,0.746,0.0],[-0.359,0.549,-0.219],[-0.762,0.408,-0.362],[-0.953,0.265,-0.418],[-1.114,0.139,-0.465],[-0.347,-0.209,-0.507],[-0.347,-0.635,-0.774],[-0.347,-0.886,-0.963],[-0.347,-1.087,-1.134],[-0.096,-0.253,-0.531],[-0.096,-0.733,-0.831],[-0.096,-1.014,-1.043],[-0.096,-1.233,-1.23],[0.143,-0.198,-0.502],[0.143,-0.645,-0.781],[0.143,-0.916,-0.985],[0.143,-1.126,-1.165],[0.344,-0.087,-0.443],[0.344,-0.438,-0.662],[0.344,-0.639,-0.814],[0.344,-0.821,-0.969]],"pinch":[[-0.045,0.746,0.0],[-0.359,0.549,-0.219],[-0.515,0.275,-0.755],[-0.509,0.026,-1.126],[-0.498,-0.194,-1.448],[-0.347,-0.209,-0.507],[-0.347,-0.448,-0.95],[-0.347,-0.374,-1.255],[-0.347,-0.194,-1.448],[-0.096,-0.253,-0.531],[-0.096,-0.686,-0.895],[-0.096,-0.888,-1.183],[-0.096,-1.008,-1.446],[0.143,-0.198,-0.502],[0.143,-0.602,-0.841],[0.143,-0.797,-1.119],[0.143,-0.911,-1.37],[0.344,-0.087,-0.443],[0.344,-0.404,-0.709],[0.344,-0.548,-0.915],[0.344,-0.647,-1.132]],"pinch_middle":[[-0.045,0.746,0.0],[-0.359,0.549,-0.219],[-0.415,0.256,-0.808],[-0.328,-0.009,-1.222],[-0.246,-0.242,-1.582],[-0.347,-0.209,-0.507],[-0.347,-0.635,-0.774],[-0.347,-0.886,-0.963],[-0.347,-1.087,-1.134],[-0.096,-0.253,-0.531],[-0.096,-0.522,-1.029],[-0.096,-0.439,-1.371],[-0.096,-0.242,-1.582],[0.143,-0.198,-0.502],[0.143,-0.577,-0.868],[0.143,-0.726,-1.173],[0.143,-0.783,-1.444],[0.344,-0.087,-0.443],[0.344,-0.385,-0.731],[0.344,-0.495,-0.957],[0.344,-0.545,-1.19]],"v":[[-0.045,0.746,0.0],[-0.359,0.549,-0.219],[-0.762,0.408,-0.362],[-0.953,0.265,-0.418],[-1.114,0.139,-0.465],[-0.347,-0.209,-0.507],[-0.347,-0.642,-0.762],[-0.347,-0.905,-0.935],[-0.347,-1.119,-1.088],[-0.096,-0.253,-0.531],[-0.096,-0.741,-0.817],[-0.096,-1.035,-1.011],[-0.096,-1.27,-1.179],[0.143,-0.198,-0.502],[0.143,-0.034,-1.004],[0.143,0.265,-0.844],[0.143,0.227,-0.57],[0.344,-0.087,-0.443],[0.344,0.042,-0.837],[0.344,0.264,-0.719],[0.344,0.23,-0.483]],"three":[[-0.045,0.746,0.0],[-0.359,0.549,-0.219],[-0.762,0.408,-0.362],[-0.953,0.265,-0.418],[-1.114,0.139,-0.465],[-0.347,-0.209,-0.507],[-0.347,-0.642,-0.762],[-0.347,-0.905,-0.935],[-0.347,-1.119,-1.088],[-0.096,-0.253,-0.531],[-0.096,-0.741,-0.817],[-0.096,-1.035,-1.011],[-0.096,-1.27,-1.179],[0.143,-0.198,-0.502],[0.143,-0.653,-0.769],[0.143,-0.936,-0.955],[0.143,-1.161,-1.116],[0.344,-0.087,-0.443],[0.344,0.042,-0.837],[0.344,0.264,-0.719],[0.344,0.23,-0.483]],"fist":[[-0.045,0.746,0.0],[-0.359,0.549,-0.219],[-0.515,0.464,-0.432],[-0.509,0.366,-0.546],[-0.498,0.279,-0.642],[-0.347,-0.209,-0.507],[-0.347,-0.053,-0.986],[-0.347,0.224,-0.838],[-0.347,0.187,-0.577],[-0.096,-0.253,-0.531],[-0.096,-0.078,-1.069],[-0.096,0.232,-0.904],[-0.096,0.192,-0.617],[0.143,-0.198,-0.502],[0.143,-0.034,-1.004],[0.143,0.265,-0.844],[0.143,0.227,-0.57],[0.344,-0.087,-0.443],[0.344,0.042,-0.837],[0.344,0.264,-0.719],[0.344,0.23,-0.483]]};
+  const ORDER = ['open', 'pinch', 'pinch_middle', 'v', 'three', 'fist'];
+  const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+                 [9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+  const DEPTH = [0,1,2,3,4,1,2,3,4,1,2,3,4,1,2,3,4,1,2,3,4];
+  const TIPS = new Set([4, 8, 12, 16, 20]);
+  const PALM = [0, 5, 9, 13, 17];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  const $ = id => document.getElementById(id);
+
+  // ---------- hand layer ----------
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = $('hand');
+  const mk = (tag, cls) => { const e = document.createElementNS(NS, tag); if (cls) e.setAttribute('class', cls); svg.appendChild(e); return e; };
+  const palmEl = mk('polygon', 'palm');
+  const anchorEl = mk('circle', 'anchor');
+  const arrowEl = mk('line', 'arrow');
+  const boneEls = BONES.map(() => mk('line', 'bone'));
+  const jointEls = POSES.open.map((_, i) => mk('circle', TIPS.has(i) ? 'joint tip' : 'joint'));
+  const contactEl = mk('circle', 'contact');
+  const rippleEls = [0, 1, 2].map(() => mk('circle', 'ripple'));
+  const ripples = [];
+
+  const W = {}; ORDER.forEach(k => W[k] = k === 'open' ? 1 : 0);
+  let poseTarget = 'open';
+  const off = { x: 0, y: 0, tx: 0, ty: 0 };
+  let lastContact = 0;
+  let reveal = reduce ? 1 : 0;
+
+  function blend() {
+    let sum = 0; ORDER.forEach(k => sum += W[k]);
+    return POSES.open.map((_, i) => {
+      let x = 0, y = 0;
+      for (const k of ORDER) { if (W[k] > 1e-4) { x += W[k] * POSES[k][i][0]; y += W[k] * POSES[k][i][1]; } }
+      return [x / sum, y / sum];
+    });
+  }
+  function box(el, room = 2.6) {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, s: Math.min(r.height / room, r.width / 2.1) };
+  }
+
+  function drawHand(dt, place, now) {
+    const k = reduce ? 1 : 1 - Math.exp(-dt / 0.075);
+    ORDER.forEach(p => W[p] += ((p === poseTarget ? 1 : 0) - W[p]) * k);
+    const ko = reduce ? 1 : 1 - Math.exp(-dt / 0.085);
+    off.x += (off.tx - off.x) * ko; off.y += (off.ty - off.y) * ko;
+    const pts = blend();
+    const s = place.s, rot = place.rot || 0, c = Math.cos(rot), sn = Math.sin(rot);
+    const P = pts.map(([x, y]) => {
+      const rx = x * c - y * sn, ry = x * sn + y * c;
+      return [place.x + (rx + off.x) * s, place.y + (ry + 0.26 + off.y) * s];
+    });
+    const R = reveal * 5;
+    boneEls.forEach((el, i) => {
+      const [a, b] = BONES[i];
+      const g = clamp(R - DEPTH[b] + 1);
+      const ex = lerp(P[a][0], P[b][0], g), ey = lerp(P[a][1], P[b][1], g);
+      el.setAttribute('x1', P[a][0]); el.setAttribute('y1', P[a][1]);
+      el.setAttribute('x2', ex); el.setAttribute('y2', ey);
+      el.setAttribute('stroke-width', s * 0.05);
+      el.style.opacity = g > 0 ? 1 : 0;
+    });
+    jointEls.forEach((el, i) => {
+      const g = clamp(R - DEPTH[i]);
+      el.setAttribute('cx', P[i][0]); el.setAttribute('cy', P[i][1]);
+      el.setAttribute('r', (TIPS.has(i) ? 0.065 : 0.045) * s * g);
+      el.setAttribute('stroke-width', s * 0.028);
+    });
+    palmEl.setAttribute('points', PALM.map(i => P[i].join(',')).join(' '));
+    palmEl.style.opacity = clamp(reveal * 2 - 0.6);
+
+    // Fingertip contact: thumb meets index (click) or middle (right click).
+    const contact = W.pinch + W.pinch_middle;
+    const tipB = W.pinch >= W.pinch_middle ? 8 : 12;
+    const cx = (P[4][0] + P[tipB][0]) / 2, cy = (P[4][1] + P[tipB][1]) / 2;
+    if (contact > 0.8 && lastContact <= 0.8 && !reduce) ripples.push({ x: cx, y: cy, t0: now, s });
+    lastContact = contact;
+    const ca = clamp((contact - 0.6) / 0.3);
+    contactEl.setAttribute('cx', cx); contactEl.setAttribute('cy', cy);
+    contactEl.setAttribute('r', s * 0.07 * ca);
+    while (ripples.length && now - ripples[0].t0 > 0.6) ripples.shift();
+    rippleEls.forEach((el, i) => {
+      const r = ripples[i];
+      if (!r) { el.style.opacity = 0; return; }
+      const u = (now - r.t0) / 0.6;
+      el.setAttribute('cx', r.x); el.setAttribute('cy', r.y);
+      el.setAttribute('r', r.s * (0.08 + 0.45 * ease(u)));
+      el.setAttribute('stroke-width', r.s * 0.03 * (1 - u) + 0.5);
+      el.style.opacity = 1 - u;
+    });
+
+    // Scroll joystick: dashed start point and the offset arrow.
+    const showJoy = place.joy && W.v > 0.6;
+    const ax = place.x + 0 * s, ay = place.y + 0.26 * s;
+    anchorEl.style.opacity = showJoy ? 0.55 : 0;
+    arrowEl.style.opacity = showJoy && Math.abs(off.y) > 0.1 ? 0.9 : 0;
+    anchorEl.setAttribute('cx', ax + place.jx * s); anchorEl.setAttribute('cy', ay + place.jy * s);
+    anchorEl.setAttribute('r', s * 0.16); anchorEl.setAttribute('stroke-width', Math.max(1.5, s * 0.014));
+    arrowEl.setAttribute('x1', ax + place.jx * s); arrowEl.setAttribute('y1', ay + place.jy * s);
+    arrowEl.setAttribute('x2', ax + off.x * s); arrowEl.setAttribute('y2', ay + off.y * s);
+    arrowEl.setAttribute('stroke-width', Math.max(2, s * 0.025));
+    return contact;
+  }
+
+  // ---------- hero: the hand follows the pointer and pinches on press ----------
+  const hero = document.querySelector('.hero');
+  const headline = $('headline');
+  const slotHero = $('slot-hero');
+  const slotStage = $('slot-stage');
+  const grid = document.querySelector('.theatre-grid');
+  let heroPress = false, interacted = false;
+  const mouse = { x: null, y: null };
+  hero.addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+  hero.addEventListener('pointerleave', () => { mouse.x = null; });
+  hero.addEventListener('pointerdown', e => {
+    if (e.target.closest('a, button')) return;
+    heroPress = true; interacted = true;
+  });
+  addEventListener('pointerup', () => heroPress = false);
+  addEventListener('pointercancel', () => heroPress = false);
+  addEventListener('blur', () => heroPress = false);
+
+  // ---------- gesture theatre ----------
+  const screen = $('screen'), cursor = $('cursor'), ring = $('ring'), lock = $('lock');
+  const share = $('share'), ctx = $('ctx'), list = $('list'), pages = $('pages');
+  const toast = $('toast'), statusEl = $('status'), viewport = $('viewport');
+  const steps = [...document.querySelectorAll('.step')];
+  const rows = [...list.children];
+  let step = null, stepT = 0, fired = new Set();
+  const cur = { x: 0, y: 0, tx: 0, ty: 0, init: false };
+  let listY = 0, page = 0, toastUntil = 0, statusText = '';
+  let SR = screen.getBoundingClientRect();
+
+  const rel = el => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left - SR.left + r.width / 2, y: r.top - SR.top + r.height / 2, l: r.left - SR.left, w: r.width, h: r.height };
+  };
+  const once = key => fired.has(key) ? false : (fired.add(key), true);
+  const cursorTo = (x, y) => { cur.tx = x; cur.ty = y; };
+  const status = html => { if (html !== statusText) { statusText = html; statusEl.innerHTML = html; } };
+  function showToast(text, now) { toast.textContent = text; toast.classList.add('on'); toastUntil = now + 0.9; }
+  function clickRing(x, y) {
+    if (reduce) return;
+    ring.style.left = x + 'px'; ring.style.top = y + 'px';
+    ring.animate([{ opacity: 1, transform: 'scale(0.3)' }, { opacity: 0, transform: 'scale(1.25)' }], { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+  function setPage(p) { page = p; pages.style.transform = `translateX(${p ? -50 : 0}%)`; }
+
+  function enterStep(name) {
+    step = name; stepT = 0; fired = new Set();
+    steps.forEach(s => s.classList.toggle('is-active', s.dataset.step === name));
+    ctx.classList.remove('open'); lock.classList.remove('on');
+    share.classList.remove('done'); share.textContent = 'Share';
+    rows.forEach(r => r.classList.remove('hot'));
+    if (name === 'three') setPage(1); else if (page) setPage(0);
+    if (name !== 'v') { listY = 0; }
+  }
+
+  // Each gesture is a short loop. t = seconds since the step became active.
+  const SCENES = {
+    open(t) {
+      const x = 0.42 + 0.24 * Math.sin(t * 0.85), y = 0.5 + 0.2 * Math.sin(t * 1.31 + 1);
+      cursorTo(x * SR.width, y * SR.height);
+      off.tx = (x - 0.42) * 1.7; off.ty = (y - 0.5) * 1.5;
+      poseTarget = 'open';
+      status('<b>Moving</b>, the cursor follows your palm');
+    },
+    pinch(t) {
+      const T = 3.4, c = Math.floor(t / T), u = t % T;
+      const b = rel(share);
+      const k = ease(clamp((u - 0.1) / 0.85));
+      cursorTo(lerp(SR.width * 0.3, b.x, k), lerp(SR.height * 0.62, b.y + 2, k));
+      off.tx = lerp(-0.4, 0.45, k); off.ty = lerp(0.35, -0.3, k);
+      const pinched = u > 1.1 && u < 1.55;
+      poseTarget = pinched ? 'pinch' : 'open';
+      if (u > 1.2 && once(c + 'click')) { clickRing(b.x, b.y); share.classList.add('done'); share.textContent = 'Shared'; }
+      if (u > 2.9 && once(c + 'reset')) { share.classList.remove('done'); share.textContent = 'Share'; }
+      status(u > 1.15 && u < 2.9 ? '<b>Click</b>, the cursor stayed on target' : '<b>Aiming</b> at the button');
+    },
+    pinch_middle(t) {
+      const T = 3.8, c = Math.floor(t / T), u = t % T;
+      const row = rel(rows[2]);
+      const k = ease(clamp((u - 0.1) / 0.8));
+      const x = lerp(SR.width * 0.55, row.l + row.w * 0.35, k), y = lerp(SR.height * 0.75, row.y, k);
+      cursorTo(x, y);
+      off.tx = lerp(0.3, -0.2, k); off.ty = lerp(0.4, -0.1, k);
+      poseTarget = u > 1.0 && u < 1.45 ? 'pinch_middle' : 'open';
+      if (u > 1.1 && once(c + 'menu')) {
+        const win = ctx.parentElement.getBoundingClientRect();
+        ctx.style.left = (SR.left + x - win.left + 4) + 'px';
+        ctx.style.top = (SR.top + y - win.top + 4) + 'px';
+        ctx.classList.add('open'); rows[2].classList.add('hot'); clickRing(x, y);
+      }
+      if (u > 3.2 && once(c + 'close')) { ctx.classList.remove('open'); rows[2].classList.remove('hot'); }
+      status(u > 1.05 && u < 3.2 ? '<b>Right click</b>' : '<b>Moving</b>');
+    },
+    v(t, dt) {
+      const T = 5.4, u = t % T;
+      let d = 0;
+      if (u < 0.6) d = 0;
+      else if (u < 1.2) d = 0.62 * ease((u - 0.6) / 0.6);
+      else if (u < 2.3) d = 0.62;
+      else if (u < 2.8) d = 0.62 * (1 - ease((u - 2.3) / 0.5));
+      else if (u < 3.4) d = -0.55 * ease((u - 2.8) / 0.6);
+      else if (u < 4.4) d = -0.55;
+      else if (u < 4.9) d = -0.55 * (1 - ease((u - 4.4) / 0.5));
+      if (reduce) d = 0.62;
+      poseTarget = 'v';
+      off.tx = 0; off.ty = d;
+      cursorTo(SR.width * 0.42, SR.height * 0.5);
+      const a = Math.abs(off.y) - 0.12;
+      const speed = a > 0 ? Math.sign(off.y) * (60 + 1100 * Math.pow(clamp(a / 0.6), 1.5)) : 0;
+      const max = Math.max(0, list.scrollHeight - viewport.clientHeight);
+      listY = clamp(listY + speed * (dt || 0) * (SR.width / 900), 0, max);
+      list.style.transform = `translateY(${-listY}px)`;
+      const shown = Math.round(Math.abs(speed) * 2 / 10) * 10;
+      if (u < 0.6 && !reduce) status('<b>Hold still</b>, this spot is the start point');
+      else if (speed > 0) status(`<b>Scrolling down</b> ${shown} px/s`);
+      else if (speed < 0) status(`<b>Scrolling up</b> ${shown} px/s`);
+      else status('<b>Back at the start point</b>, stopped');
+    },
+    three(t, dt, now) {
+      const T = 3.4, c = Math.floor(t / T), u = t % T;
+      poseTarget = 'three';
+      cursorTo(SR.width * 0.42, SR.height * 0.48);
+      let dx = 0;
+      if (u > 0.5 && u < 0.95) dx = 1.15 * Math.sin(Math.PI * (u - 0.5) / 0.45);
+      if (u > 2.2 && u < 2.65) dx = -1.15 * Math.sin(Math.PI * (u - 2.2) / 0.45);
+      off.tx = dx; off.ty = 0;
+      if (u > 0.68 && once(c + 'back')) { setPage(0); showToast('Back', now); }
+      if (u > 2.38 && once(c + 'fwd')) { setPage(1); showToast('Forward', now); }
+      status(u > 0.68 && u < 2.38 ? '<b>Back</b>, flicked right' : '<b>Forward</b>, flicked left');
+    },
+    fist(t) {
+      poseTarget = 'fist';
+      if (once('freeze')) lock.classList.add('on');
+      off.tx = reduce ? 0.3 : 0.55 * Math.sin(t * 1.2); off.ty = reduce ? 0 : 0.3 * Math.sin(t * 1.9 + 1);
+      status('<b>Frozen</b>, the hand moves and the cursor stays');
+    },
+  };
+  const STILL = { open: 1.1, pinch: 1.3, pinch_middle: 2.0, v: 1.8, three: 1.2, fist: 1.0 };
+
+  const stacked = matchMedia('(max-width: 860px)');
+  const stageEl = document.querySelector('.stage');
+  function activeStep() {
+    // Phones: the stage is pinned above the text, so read from the space below it.
+    const top = stacked.matches ? stageEl.getBoundingClientRect().bottom : 0;
+    const mid = top + (innerHeight - top) * 0.45;
+    let best = null, bestD = Infinity;
+    for (const s of steps) {
+      const r = s.getBoundingClientRect();
+      const d = Math.abs(r.top + r.height / 2 - mid);
+      if (d < bestD) { bestD = d; best = s.dataset.step; }
+    }
+    return best;
+  }
+
+  // ---------- main loop ----------
+  let last = performance.now() / 1000, t0 = last;
+  function frame() {
+    const now = performance.now() / 1000, dt = clamp(now - last, 0, 0.05); last = now;
+    SR = screen.getBoundingClientRect();
+    svg.setAttribute('viewBox', `0 0 ${innerWidth} ${innerHeight}`);
+
+    if (!reduce && reveal < 1) reveal = clamp((now - t0 - 0.15) / 1.1);
+
+    // Blend the hand between its hero slot and its stage slot as the page scrolls.
+    const gTop = grid.getBoundingClientRect().top + scrollY;
+    const start = innerHeight * 0.12;
+    const b = ease(clamp((scrollY - start) / Math.max(1, gTop - start)));
+    const h = box(slotHero), st = box(slotStage, 3.2);  // stage: room for the scroll joystick
+    const place = { x: lerp(h.x, st.x, b), y: lerp(h.y, st.y, b), s: lerp(h.s, st.s, b), rot: 0, joy: b > 0.95, jx: 0, jy: 0 };
+
+    const name = activeStep();
+    if (b > 0.9 && name !== step) enterStep(name);
+
+    if (b <= 0.9) {
+      // Hero: idle sway, follow the visitor's pointer, pinch on press.
+      const autoPinch = !interacted && !reduce && now - t0 > 1.6 && now - t0 < 2.15;
+      poseTarget = heroPress || autoPinch ? 'pinch' : 'open';
+      let fx = 0, fy = 0;
+      if (mouse.x !== null && !reduce) {
+        fx = clamp((mouse.x - h.x) / h.s * 0.2, -0.6, 0.6);
+        fy = clamp((mouse.y - h.y) / h.s * 0.2, -0.5, 0.5);
+      }
+      off.tx = fx * (1 - b); off.ty = fy * (1 - b);
+      place.rot = reduce ? 0 : 0.035 * Math.sin(now * 0.7) * (1 - b);
+      if (step !== null) { step = null; steps.forEach(s => s.classList.remove('is-active')); }
+    } else if (step) {
+      stepT += dt;
+      SCENES[step](reduce ? STILL[step] : stepT, reduce ? 0 : dt, now);
+    }
+
+    const contact = drawHand(dt, place, now);
+    if (b <= 0.9) {
+      headline.style.fontStretch = (116 - 40 * clamp(W.pinch)) + '%';
+    }
+
+    // Cursor glide on the mock screen.
+    if (!cur.init) { cur.x = SR.width * 0.42; cur.y = SR.height * 0.5; cur.tx = cur.x; cur.ty = cur.y; cur.init = true; }
+    const kc = reduce ? 1 : 1 - Math.exp(-dt / 0.07);
+    if (step !== 'fist') { cur.x += (cur.tx - cur.x) * kc; cur.y += (cur.ty - cur.y) * kc; }
+    cursor.style.transform = `translate(${cur.x - 0.17 * cursor.clientWidth}px, ${cur.y - 0.1 * cursor.clientHeight}px)`;
+    lock.style.left = cur.x + 'px'; lock.style.top = cur.y + 'px';
+    if (toastUntil && now > toastUntil) { toast.classList.remove('on'); toastUntil = 0; }
+
+    drawTrace();
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- "made for a hand in the air": raw hand vs steadied cursor ----------
+  const cv = $('trace'), g2 = cv.getContext('2d');
+  let trace = null, traceKey = '';
+  function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function buildTrace(w, h) {
+    const R = rng(11);
+    const pts = [[0.05, 0.78], [0.27, 0.28], [0.5, 0.7], [0.73, 0.3], [0.94, 0.62]];
+    const raw = [], targets = [];
+    let i = 0;
+    const amp = Math.min(h * 0.035, 16);
+    const ph = [R() * 6, R() * 6, R() * 6, R() * 6];
+    const push = (x, y) => {
+      const n = raw.length;
+      raw.push([x * w + amp * (Math.sin(n * 0.83 + ph[0]) * 0.55 + Math.sin(n * 2.1 + ph[1]) * 0.3 + (R() - 0.5) * 0.5),
+                y * h + amp * (Math.sin(n * 0.71 + ph[2]) * 0.55 + Math.sin(n * 1.9 + ph[3]) * 0.3 + (R() - 0.5) * 0.5)]);
+    };
+    for (let p = 0; p < pts.length; p++) {
+      const [x, y] = pts[p];
+      if (p > 0) {
+        const [px, py] = pts[p - 1];
+        for (let s = 1; s <= 70; s++) { const k = ease(s / 70); push(lerp(px, x, k), lerp(py, y, k)); }
+      }
+      if (p > 0) targets.push([x, y]);
+      for (let s = 0; s < (p === 0 ? 12 : 60); s++) push(x, y);
+    }
+    // Same idea as Axis: follow quickly while the hand travels, damp hard once it rests.
+    const cur = [raw[0].slice()];
+    let lp = raw[0].slice(), lpPrev = lp.slice(), spd = 0;
+    for (i = 1; i < raw.length; i++) {
+      lpPrev = lp.slice();
+      lp = [lp[0] + (raw[i][0] - lp[0]) * 0.12, lp[1] + (raw[i][1] - lp[1]) * 0.12];
+      spd = spd * 0.8 + Math.hypot(lp[0] - lpPrev[0], lp[1] - lpPrev[1]) * 0.2;
+      const a = spd > w * 0.0016 ? 0.16 : 0.04;
+      const c = cur[i - 1];
+      cur.push([c[0] + (raw[i][0] - c[0]) * a, c[1] + (raw[i][1] - c[1]) * a]);
+    }
+    return { raw, cur, targets };
+  }
+  function drawTrace() {
+    const r = cv.getBoundingClientRect();
+    if (r.bottom < -50 || r.top > innerHeight + 50) return;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const w = Math.round(r.width), h = Math.round(r.height);
+    const key = w + 'x' + h + '@' + dpr;
+    if (key !== traceKey) {
+      traceKey = key; cv.width = w * dpr; cv.height = h * dpr;
+      trace = buildTrace(w, h);
+    }
+    const p = reduce ? 1 : clamp((innerHeight * 0.92 - r.top) / (innerHeight * 0.75));
+    const n = Math.max(1, Math.floor(p * (trace.raw.length - 1)));
+    g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g2.clearRect(0, 0, w, h);
+    const bw = Math.min(w * 0.11, 120), bh = Math.min(h * 0.13, 44);
+    trace.targets.forEach(([x, y], i) => {
+      const reached = n > 12 + (i + 1) * 130 - 40;
+      g2.lineWidth = 1.5;
+      g2.strokeStyle = reached ? 'rgba(46,59,255,0.9)' : 'rgba(27,32,64,0.35)';
+      g2.fillStyle = reached ? 'rgba(46,59,255,0.07)' : 'transparent';
+      g2.beginPath(); g2.roundRect(x * w - bw / 2, y * h - bh / 2, bw, bh, 8); g2.fill(); g2.stroke();
+    });
+    const line = (arr, color, width) => {
+      g2.strokeStyle = color; g2.lineWidth = width; g2.lineJoin = 'round'; g2.lineCap = 'round';
+      g2.beginPath(); g2.moveTo(arr[0][0], arr[0][1]);
+      for (let i = 1; i <= n; i++) g2.lineTo(arr[i][0], arr[i][1]);
+      g2.stroke();
+    };
+    line(trace.raw, 'rgba(120,126,146,0.75)', 1.25);
+    line(trace.cur, '#2E3BFF', 3);
+    const [hx, hy] = trace.raw[n], [cx, cy] = trace.cur[n];
+    g2.fillStyle = '#787E92'; g2.beginPath(); g2.arc(hx, hy, 3.5, 0, 7); g2.fill();
+    g2.fillStyle = '#2E3BFF'; g2.beginPath(); g2.arc(cx, cy, 6, 0, 7); g2.fill();
+  }
+
+  // ---------- copy the install commands ----------
+  const copyBtn = $('copy');
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('cmds').innerText.trim());
+      copyBtn.textContent = 'Copied';
+    } catch (e) {
+      copyBtn.textContent = 'Select and copy';
+    }
+    setTimeout(() => copyBtn.textContent = 'Copy', 1600);
+  });
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
