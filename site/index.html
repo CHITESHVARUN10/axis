@@ -3,197 +3,130 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Axis: your hand is the mouse</title>
-<meta name="description" content="Axis turns your iPhone camera into a hand-controlled cursor for your Mac. Move, click, scroll and swipe without touching anything.">
-<meta name="theme-color" content="#2231d6">
+<title>Axis: let go of the mouse</title>
+<meta name="description" content="Control your Mac with your bare hand. Axis follows it through your iPhone’s camera.">
+<meta name="theme-color" content="#ff5631">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Axis: your hand is the mouse">
-<meta property="og:description" content="Move, click, scroll and swipe on your Mac with your bare hand.">
+<meta property="og:title" content="Axis: let go of the mouse">
+<meta property="og:description" content="Control your Mac with your bare hand.">
 <meta property="og:url" content="https://chiteshvarun10.github.io/axis/">
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,100..900&family=Hanken+Grotesk:wght@400..700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Special+Gothic+Condensed+One&family=Special+Gothic:wght@400..700&display=swap" rel="stylesheet">
 <script>document.documentElement.classList.add("js")</script>
 <link rel="stylesheet" href="style.css">
+<script src="hand.js" defer></script>
 <script src="main.js" defer></script>
 </head>
 <body>
 
 <header class="nav" id="nav">
-  <a class="mark" href="#top" data-go="0">Axis</a>
-  <nav aria-label="Main">
-    <a href="#move" data-go="1">Gestures</a>
-    <a href="#steady">Steadiness</a>
-    <a href="#how">How it works</a>
+  <a class="mark" href="#top" data-go="hero">Axis</a>
+  <nav class="chapters" aria-label="Chapters">
+    <a href="#move" data-go="move">Move</a>
+    <a href="#click" data-go="click">Click</a>
+    <a href="#drag" data-go="drag">Drag</a>
+    <a href="#rclick" data-go="rclick">Right-click</a>
+    <a href="#scroll" data-go="scroll">Scroll</a>
+    <a href="#swipe" data-go="swipe">Swipe</a>
+    <a href="#freeze" data-go="freeze">Freeze</a>
+    <a href="#how" data-go="how">How it works</a>
+  </nav>
+  <nav class="links" aria-label="Get Axis">
     <a href="#setup">Setup</a>
     <a href="https://github.com/CHITESHVARUN10/axis">GitHub</a>
   </nav>
 </header>
 
-<canvas id="swarm" aria-hidden="true"></canvas>
+<canvas id="hand" aria-hidden="true"></canvas>
+<svg id="over" aria-hidden="true">
+  <defs><path id="arrow" d="M0 0V16.8L4.1 12.9L7 19.5L9.7 18.3L6.8 11.8H12.5Z"/></defs>
+  <g id="points"></g>
+  <use id="pointer" href="#arrow"/>
+</svg>
 
 <main>
 
 <section class="story" id="top">
-  <div class="stage">
+  <div class="stage" id="stage">
 
     <article class="scene hero" data-scene="hero">
-      <div class="copy">
-        <h1 aria-label="Your hand is the mouse.">
-          <span class="line" aria-hidden="true">Your hand</span>
-          <span class="line" aria-hidden="true">is the</span>
-          <span class="line" aria-hidden="true">mouse.</span>
-        </h1>
-        <p class="lede">Axis turns your iPhone camera into a cursor you steer in mid-air. Built for macOS.</p>
-        <div class="ctas">
-          <a class="btn solid" href="https://github.com/CHITESHVARUN10/axis">Get it on GitHub</a>
-          <a class="btn line-btn" href="#move" data-go="1">See the gestures</a>
-        </div>
+      <div class="say">
+        <p>Control your Mac with your bare hand. Axis follows it through your iPhone’s camera.</p>
+        <a class="btn" href="https://github.com/CHITESHVARUN10/axis">Get Axis on GitHub</a>
       </div>
-      <div class="slot"><p class="hold">Click and hold to pinch</p></div>
+      <h1 class="word" aria-label="Let go of the mouse." data-fit="1 .43" data-fit-tall="1 .24"><span aria-hidden="true">Let go <br class="tall"><span id="of">of</span> <br class="wide">the <br class="tall"><span class="falls">mouse.</span></span></h1>
     </article>
 
-    <article class="scene flip move" id="move" data-scene="move">
-      <div class="copy">
-        <h2>Move</h2>
-        <p class="lede">An open hand steers the cursor. Pause, and it holds still.</p>
-        <div class="demo screenbox" aria-hidden="true">
-          <svg id="move-svg" viewBox="0 0 480 270" preserveAspectRatio="xMidYMid meet">
-            <path class="trail" id="move-trail" d=""/>
-            <g id="move-cursor"><path class="pointer" d="M0 0V27L6.6 20.7L11.2 31.3L15.5 29.4L10.9 19H20Z"/></g>
-          </svg>
-          <span class="tag">Your screen</span>
-        </div>
-      </div>
-      <div class="slot"></div>
+    <article class="scene move" id="move" data-scene="move">
+      <p class="say">Open your hand. Where it goes, the cursor goes.</p>
+      <h2 class="word" data-fit=".7 .66" data-fit-tall="1 .3">Move</h2>
+      <svg class="trail" id="trail" aria-hidden="true"></svg>
     </article>
 
     <article class="scene click" id="click" data-scene="click">
-      <div class="copy">
-        <h2>Click</h2>
-        <p class="lede">Pinch your thumb and index finger. The cursor locks while you do, so you hit what you aimed at.</p>
-        <div class="demo clicks" id="clicks" aria-hidden="true">
-          <div class="act" data-act="single"><span class="art"><i class="disc"></i></span><b>Pinch: click</b></div>
-          <div class="act" data-act="double"><span class="art"><i class="disc"></i><i class="disc second"></i></span><b>Twice: double-click</b></div>
-          <div class="act" data-act="drag"><span class="art"><i class="hole"></i><i class="tile"></i></span><b>Pinch and move: drag</b></div>
-        </div>
-      </div>
-      <div class="slot"></div>
+      <p class="say">Pinch your thumb and index finger. The cursor locks while you pinch, so you hit what you aimed at.</p>
+      <h2 class="word" id="key" data-fit=".68 .6" data-fit-tall="1 .3">Click</h2>
     </article>
 
-    <article class="scene flip rclick" id="rclick" data-scene="rclick">
-      <div class="copy">
-        <h2>Right-click</h2>
-        <p class="lede">Touch your thumb to your middle finger. The menu opens under the cursor.</p>
-        <div class="demo menubox" aria-hidden="true">
-          <ul class="menu" id="menu"><li>Open</li><li class="pick">Copy</li><li>Rename</li><li>Move to Trash</li></ul>
-        </div>
-      </div>
-      <div class="slot"></div>
+    <article class="scene drag" id="drag" data-scene="drag">
+      <p class="say">Pinch, keep hold and move. Open your fingers to drop.</p>
+      <h2 class="word" aria-label="Drag" data-fit=".68 .56" data-fit-tall="1 .3"><span aria-hidden="true">Dra<span id="piece">g</span></span></h2>
+    </article>
+
+    <article class="scene rclick" id="rclick" data-scene="rclick">
+      <p class="say">Touch your thumb to your middle finger.</p>
+      <ul class="menu" id="menu" aria-hidden="true"><li>Open</li><li>Copy</li><li>Rename</li><li>Move to Trash</li></ul>
+      <h2 class="word" data-fit=".72 .4" data-fit-tall="1 .3">Right-click</h2>
     </article>
 
     <article class="scene scroll" id="scroll" data-scene="scroll">
-      <div class="copy">
-        <h2>Scroll</h2>
-        <p class="lede">Make a V and hold it for a beat. Move up or down from there. The farther you go, the faster it runs.</p>
-        <div class="demo ruler" aria-hidden="true">
-          <div class="ticks" id="ticks"></div>
-          <output id="speed">0 px/s</output>
-        </div>
-      </div>
-      <div class="slot"></div>
+      <p class="say">Hold up a V for a beat, then move it up or down. The further you move, the faster it scrolls.</p>
+      <h2 class="reel" id="reel" aria-label="Scroll" data-fit=".66 .4" data-fit-tall=".9 .2">Scroll</h2>
     </article>
 
-    <article class="scene flip swipe" id="swipe" data-scene="swipe">
-      <div class="copy">
-        <h2>Swipe</h2>
-        <p class="lede">Flick three fingers. Every direction is a shortcut you can change.</p>
-        <ul class="demo compass" id="compass">
-          <li class="up" data-dir="up"><span>Up</span><b>Mission Control</b></li>
-          <li class="left" data-dir="left"><span>Left</span><b>Forward</b></li>
-          <li class="right" data-dir="right"><span>Right</span><b>Back</b></li>
-          <li class="down" data-dir="down"><span>Down</span><b>App windows</b></li>
-        </ul>
-      </div>
-      <div class="slot"></div>
+    <article class="scene swipe" id="swipe" data-scene="swipe">
+      <p class="say">Flick three fingers: left for Forward, right for Back, up for Mission Control, down for App windows.</p>
+      <h2 class="word" data-fit=".68 .54" data-fit-tall="1 .3">Swipe</h2>
     </article>
 
     <article class="scene freeze" id="freeze" data-scene="freeze">
-      <div class="copy">
-        <h2>Freeze</h2>
-        <p class="lede">Make a fist and the cursor stays put. Rest your arm, then carry on.</p>
-        <div class="demo screenbox" aria-hidden="true">
-          <svg viewBox="0 0 480 270" preserveAspectRatio="xMidYMid meet">
-            <path class="ghost" id="ghost" d=""/>
-            <circle class="lockring" cx="240" cy="132" r="42"/>
-            <g transform="translate(232 118)"><path class="pointer" d="M0 0V27L6.6 20.7L11.2 31.3L15.5 29.4L10.9 19H20Z"/></g>
-          </svg>
-          <span class="tag">Dotted line: your hand</span>
-        </div>
-      </div>
-      <div class="slot"></div>
+      <p class="say">Make a fist and the cursor stays put while you rest your arm.</p>
+      <h2 class="word" id="ice" data-fit=".68 .56" data-fit-tall="1 .3">Freeze</h2>
     </article>
 
-    <nav class="rail" id="rail" aria-label="Gestures">
-      <button type="button" data-go="1">Move</button>
-      <button type="button" data-go="2">Click</button>
-      <button type="button" data-go="3">Right-click</button>
-      <button type="button" data-go="4">Scroll</button>
-      <button type="button" data-go="5">Swipe</button>
-      <button type="button" data-go="6">Freeze</button>
-    </nav>
+    <article class="scene steady" id="steady" data-scene="steady">
+      <p class="say">In testing, a pinch still landed as a click through 38 pixels of simulated hand shake.</p>
+      <svg class="signal" aria-hidden="true"><path id="signal"/></svg>
+      <h2 class="word" aria-label="Your hand shakes. The cursor doesn’t." data-fit="1 .24" data-fit-tall="1 .17"><span aria-hidden="true"><span id="shake">Your hand <br class="tall">shakes.</span><br>The cursor <br class="tall">doesn’t.</span></h2>
+    </article>
+
+    <article class="scene how" id="how" data-scene="how">
+      <h2 class="hidden">How it works</h2>
+      <div class="phone" id="phone" aria-hidden="true"><i class="lens"></i><i class="bar"></i><i class="stand"></i></div>
+      <div class="step">
+        <p class="say">Prop it up facing you. A webcam works too.</p>
+        <h3 class="word" data-fit=".6 .225" data-fit-tall="1 .17">Your iPhone<br>watches.</h3>
+      </div>
+      <div class="step">
+        <p class="say">It takes about 4 ms a frame on an M4, and your video stays on your Mac.</p>
+        <h3 class="word" data-fit=".6 .225" data-fit-tall="1 .17">Axis finds<br>21 points.</h3>
+      </div>
+      <div class="step">
+        <p class="say">It’s the real system cursor, updated 120 times a second.</p>
+        <h3 class="word" data-fit=".6 .225" data-fit-tall="1 .17">Your Mac<br>gets a mouse.</h3>
+      </div>
+    </article>
+
   </div>
 </section>
 
-<section class="steady" id="steady" data-nav="paper" data-bg="#0f1130">
-  <div class="pin">
-    <h2 id="shake"><span>Your hand shakes.</span> <span>The cursor doesn’t.</span></h2>
-    <div class="compare">
-      <canvas id="wobble" role="img" aria-label="A shaky pointer marked your hand beside a calm pointer marked Axis cursor."></canvas>
-      <div class="captions"><span>Your hand</span><span>Axis cursor</span></div>
-    </div>
-    <ul class="facts">
-      <li><h3>A shaky pinch is still a click.</h3><p>Tested with up to 38 px of simulated hand shake.</p></li>
-      <li><h3>Rest, and it locks on.</h3><p>Small wobble is damped until you move on purpose.</p></li>
-      <li><h3>Edges pull the cursor in.</h3><p>The menu bar and the Dock are easy to reach.</p></li>
-    </ul>
-  </div>
-</section>
-
-<section class="how" id="how" data-nav="ink" data-bg="#eff1f8">
-  <div class="pin">
-    <h2>How it works</h2>
-    <ol class="track" id="track">
-      <li class="panel">
-        <div class="vis" id="vis-camera" aria-hidden="true"></div>
-        <h3>Your camera watches</h3>
-        <p>An iPhone streams to your Mac through Continuity Camera. A webcam works too.</p>
-      </li>
-      <li class="panel">
-        <div class="vis" id="vis-points" aria-hidden="true"></div>
-        <h3>21 points are found</h3>
-        <p>Your hand is tracked in 3D, in about 4 ms a frame on an M4 Mac.</p>
-      </li>
-      <li class="panel">
-        <div class="vis" id="vis-gesture" aria-hidden="true"></div>
-        <h3>A shape becomes a gesture</h3>
-        <p>It has to last more than one frame, so a flicker doesn’t click anything.</p>
-      </li>
-      <li class="panel">
-        <div class="vis" id="vis-cursor" aria-hidden="true"></div>
-        <h3>Your Mac gets a real mouse</h3>
-        <p>The cursor updates 120 times a second, gliding between camera frames.</p>
-      </li>
-    </ol>
-  </div>
-</section>
-
-<section class="setup" id="setup" data-nav="ink" data-bg="#ffcb2b">
-  <h2>Three steps to hands-free</h2>
+<section class="setup" id="setup" data-bg="#ffc91f">
+  <h2>Set it up</h2>
   <ol>
     <li>
-      <h3>Place your phone</h3>
+      <h3>Prop up your phone</h3>
       <p>Landscape, near your screen, facing you. Keep your hand 40 to 100 cm away.</p>
     </li>
     <li>
@@ -209,21 +142,19 @@ python main.py</code></pre>
       </div>
     </li>
     <li>
-      <h3>Allow, then raise your hand</h3>
-      <p>Give your terminal Camera and Accessibility access. Lower your hand whenever you want to type.</p>
+      <h3>Allow access</h3>
+      <p>Give your terminal Camera and Accessibility access, then raise your hand. Lower it whenever you want to type.</p>
       <p>In the preview window, <kbd>space</kbd> pauses, <kbd>h</kbd> shows the gestures and <kbd>q</kbd> quits.</p>
     </li>
   </ol>
 </section>
 
-<section class="finale" id="finale" data-nav="paper" data-bg="#2231d6">
-  <div class="copy">
-    <h2><span>Put your</span> <span>hand up.</span></h2>
-    <p class="lede">Free and open source. Your video stays on your Mac.</p>
-    <a class="btn solid" href="https://github.com/CHITESHVARUN10/axis">Get Axis on GitHub</a>
+<section class="finale" id="finale" data-bg="#ff5631">
+  <div class="say">
+    <p>Free and open source, under the MIT license.</p>
+    <a class="btn" href="https://github.com/CHITESHVARUN10/axis">Get Axis on GitHub</a>
   </div>
-  <div class="bigslot" aria-hidden="true"></div>
-  <p class="legal">MIT license</p>
+  <h2 class="word" data-fit=".62 .36" data-fit-tall="1 .2">Put <span id="shelf">your</span><br>hand up.</h2>
 </section>
 
 </main>
