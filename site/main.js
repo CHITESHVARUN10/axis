@@ -388,7 +388,7 @@ function drawHow(P, h, placed) {
   const at = P < 13.05 ? 0 : P < 13.8 ? 1 : 2;
   const enter = [part(P, 12.1, 12.4), part(P, 13.05, 13.3), part(P, 13.8, 14.05)];
   steps.forEach((st, i) => {
-    st.style.visibility = i === at ? 'visible' : 'hidden';
+    st.style.visibility = i === at ? 'inherit' : 'hidden';   // inherit, so it hides with its section
     st.lastElementChild.style.transform = `translateY(${(1 - out(enter[i])) * 60}%)`;
   });
 
